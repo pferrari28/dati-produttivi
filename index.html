@@ -347,6 +347,16 @@ body.menu-basso .main-area{padding-bottom:130px;}
 body.menu-basso .nav-sg{margin-bottom:96px;}
 body.menu-alto .prodsel, body.menu-basso .prodsel{flex-direction:row;gap:4px;padding:3px;}
 body.menu-alto .prodsel button, body.menu-basso .prodsel button{white-space:nowrap;}
+
+/* ---- barra laterale riducibile ---- */
+.side-toggle{position:absolute;top:20px;right:-13px;width:26px;height:26px;border-radius:50%;border:1px solid #4A5A69;background:#27343F;color:#DCE3EA;font:inherit;font-size:16px;line-height:1;padding:0 0 2px;cursor:pointer;z-index:310;}
+.side-toggle:hover{background:var(--amber);color:#1C2630;border-color:var(--amber);}
+.side-open{position:fixed;left:0;top:14px;z-index:310;width:26px;height:38px;border:0;border-radius:0 8px 8px 0;background:var(--side);color:var(--amber);font:inherit;font-size:20px;line-height:1;cursor:pointer;box-shadow:1px 1px 5px rgba(0,0,0,.25);}
+.side-open:hover{background:var(--amber);color:#1C2630;}
+body.side-chiusa .side{display:none;}
+body.side-chiusa .main-area{padding-left:40px;}
+body.menu-alto .side-toggle, body.menu-basso .side-toggle{display:none;}
+@media print{.side-toggle,.side-open{display:none !important;}}
 </style></head>
 <body>
 <script src="vendor/supabase.js"></script>
@@ -362,6 +372,7 @@ body.menu-alto .prodsel button, body.menu-basso .prodsel button{white-space:nowr
 </div>
 <div class="app" id="app" hidden>
   <aside class="side">
+    <button id="side-toggle" class="side-toggle" type="button" title="Riduci il menu" aria-label="Riduci il menu">‹</button>
     <div><h1 id="side-t">Dati produttivi</h1></div>
     <div class="prodsel" id="prodsel"><button data-p="PR">Parmigiano</button><button data-p="GP">Grana Padano</button></div>
     <nav class="tabs" id="tabs"></nav>
@@ -372,6 +383,7 @@ body.menu-alto .prodsel button, body.menu-basso .prodsel button{white-space:nowr
       <button id="btn-esci" type="button" hidden>Esci</button>
     </div>
   </aside>
+  <button id="side-open" class="side-open" type="button" title="Apri il menu" aria-label="Apri il menu" hidden>›</button>
   <main class="main-area" id="main"></main>
 </div>
 <div class="modal" id="modal"><div class="modal-card" id="modal-card"></div></div>
@@ -2475,9 +2487,16 @@ async function avviaApp() {
   S.page = MENU().find(x => x.id === p) ? p : 'lavaggi';
   await vai(S.page);
 }
-(function () { const m = (location.search.match(/[?&]menu=(alto|basso|lato)/) || [])[1] || 'alto'; if (m === 'lato') return; document.body.classList.add('menu-' + m);      // menu in alto (predefinito); ?menu=lato riporta la barra laterale, ?menu=basso la barra in basso
+(function () { const m = (location.search.match(/[?&]menu=(alto|basso|lato)/) || [])[1] || 'lato'; if (m === 'lato') return; document.body.classList.add('menu-' + m);      // predefinito: barra laterale; ?menu=alto o ?menu=basso per le altre due
   const sd = document.querySelector('.side'), agg = () => document.documentElement.style.setProperty('--barh', sd.offsetHeight + 'px'); new ResizeObserver(agg).observe(sd); agg(); })();
-$('tabs').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) vai(b.dataset.p); });
+(function () {                                                    // tasto per ridurre / riaprire la barra laterale (si ricorda la scelta; su schermo stretto parte ridotta)
+  let chiusa; try { const v = localStorage.getItem('dp_side'); chiusa = v === null ? window.innerWidth < 900 : v === '1'; } catch (e) { chiusa = window.innerWidth < 900; }
+  const agg = () => { document.body.classList.toggle('side-chiusa', chiusa); $('side-open').hidden = !chiusa || document.body.classList.contains('menu-alto') || document.body.classList.contains('menu-basso'); };
+  const set = v => { chiusa = v; try { localStorage.setItem('dp_side', v ? '1' : '0'); } catch (e) { } agg(); };
+  window.chiudiBarraSePiccola = () => { if (window.innerWidth < 900) set(true); };
+  $('side-toggle').onclick = () => set(true); $('side-open').onclick = () => set(false); agg();
+})();
+$('tabs').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { vai(b.dataset.p); window.chiudiBarraSePiccola && chiudiBarraSePiccola(); } });
 $('prodsel').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) cambiaProdotto(b.dataset.p); });
 $('btn-azzera').addEventListener('click', azzeraSelezioni);
 $('btn-aggiorna').addEventListener('click', async () => {
