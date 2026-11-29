@@ -323,6 +323,30 @@ table{border-collapse:collapse;font-size:1rem;font-variant-numeric:tabular-nums;
 .nav-sg:hover{background:#1F2A37;color:#fff;}
 .nav-sg.spento{opacity:.45;}
 @media print{.nav-sg{display:none !important;}}
+
+/* ---- anteprima menu in alto / in basso (si attiva solo con ?menu=alto o ?menu=basso) ---- */
+body.menu-alto .app, body.menu-basso .app{flex-direction:column;}
+body.menu-alto .side, body.menu-basso .side{flex:0 0 auto;height:auto;width:100%;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:7px 18px;z-index:200;}
+body.menu-alto .side h1{font-size:1.15rem;}
+body.menu-alto .side h1 small, body.menu-basso .side h1 small{display:inline;margin:0 0 0 8px;font-size:.78rem;}
+body.menu-alto .prodsel, body.menu-basso .prodsel{display:flex;flex:0 0 auto;}
+body.menu-alto .prodsel button, body.menu-basso .prodsel button{padding:5px 12px;font-size:.85rem;}
+body.menu-alto .tabs, body.menu-basso .tabs{order:3;flex:1 0 100%;flex-direction:row;flex-wrap:wrap;align-items:center;gap:3px;}
+body.menu-alto .tab-btn, body.menu-basso .tab-btn{padding:6px 12px;font-size:.92rem;white-space:nowrap;}
+body.menu-alto .nav-title, body.menu-basso .nav-title{font-size:0;width:1px;height:20px;background:#3B4A59;margin:0 8px;padding:0;}
+body.menu-alto .nav-title:first-child, body.menu-basso .nav-title:first-child{display:none;}
+body.menu-alto .side-foot, body.menu-basso .side-foot{margin:0 0 0 auto;flex-direction:row;align-items:center;gap:8px;}
+body.menu-alto .side-foot button, body.menu-basso .side-foot button{padding:4px 10px;}
+body.menu-alto .demo-badge, body.menu-basso .demo-badge{font-size:.75rem;padding:4px 8px;}
+body.menu-alto .side{position:sticky;top:0;}
+body.menu-alto .daybar{top:var(--barh,84px) !important;}
+body.menu-basso .side{position:fixed;left:0;right:0;bottom:0;top:auto;box-shadow:0 -2px 8px rgba(0,0,0,.25);}
+body.menu-basso .tabs{order:-1;}
+body.menu-basso .tab-btn{border-radius:0 0 8px 8px;}
+body.menu-basso .main-area{padding-bottom:130px;}
+body.menu-basso .nav-sg{margin-bottom:96px;}
+body.menu-alto .prodsel, body.menu-basso .prodsel{flex-direction:row;gap:4px;padding:3px;}
+body.menu-alto .prodsel button, body.menu-basso .prodsel button{white-space:nowrap;}
 </style></head>
 <body>
 <script src="vendor/supabase.js"></script>
@@ -2451,6 +2475,8 @@ async function avviaApp() {
   S.page = MENU().find(x => x.id === p) ? p : 'lavaggi';
   await vai(S.page);
 }
+(function () { const m = (location.search.match(/[?&]menu=(alto|basso|lato)/) || [])[1] || 'alto'; if (m === 'lato') return; document.body.classList.add('menu-' + m);      // menu in alto (predefinito); ?menu=lato riporta la barra laterale, ?menu=basso la barra in basso
+  const sd = document.querySelector('.side'), agg = () => document.documentElement.style.setProperty('--barh', sd.offsetHeight + 'px'); new ResizeObserver(agg).observe(sd); agg(); })();
 $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) vai(b.dataset.p); });
 $('prodsel').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) cambiaProdotto(b.dataset.p); });
 $('btn-azzera').addEventListener('click', azzeraSelezioni);
