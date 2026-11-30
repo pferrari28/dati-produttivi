@@ -1380,8 +1380,11 @@ function commitCella(inp) {
   const dopo = JSON.stringify(r);
   if (prima !== dopo) segnaModifica();
   if (k === 'lotto' && prima !== dopo) compilaDaLotto(i, r.lotto);
-  if (k === 'matr' && tipo === 'lavaggi') { /* il codice dipende dalla matricola */ }
-  aggiornaTutteRighe();
+  if (['lotto', 'matr', 'mese', 'anno'].includes(k)) aggiornaTutteRighe();          // questi campi entrano nei controlli tra righe: si ricalcola tutto
+  else {                                                                              // polpa, forme, formato, linea…: basta la riga modificata e le righe dello stesso lotto (la «riga completa» di una cambia i controlli delle altre)
+    const lt = r.lotto; CUR.righe.forEach((x, j) => { if (j === i || (lt && x.lotto === lt)) aggiornaRiga(j); });
+    if (c.t === 'cod') tintaCodici();
+  }
 }
 
 // ---- fumetto sopra la cella con somma: mostra i numeri inseriti (5+8+6) e si aggiorna mentre scrivi, così è facile aggiungere +N in fondo ----
