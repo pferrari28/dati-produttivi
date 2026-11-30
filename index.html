@@ -505,17 +505,31 @@ const DB = {
       const loc = !corrente && lsGet(ck);
       if (loc) righe = loc;
       else {
-        const sel = tab === 'dp_lavaggi' ? 'data,dati,altre' : 'data,dati';
+        const sel = tab === 'dp_lavaggi' ? 'data,dati,altre,aggiornato_il' : 'data,dati,aggiornato_il';
         const r = ok(await sb.from(tab).select(sel).eq('prodotto', prod).gte('data', mk + '-01').lte('data', fineMese(mk)).order('data'));
-        righe = r.data; if (!corrente) lsSet(ck, righe);
+        righe = r.data.map(x => ({ data: x.data, dati: x.dati, altre: x.altre, t: Date.parse(x.aggiornato_il) })); if (!corrente) lsSet(ck, righe);
       }
     }
     const m = new Map(righe.map(x => [x.data, { dati: x.dati || [], altre: x.altre || 0 }]));
     CACHE[ck] = m; return m;
   },
+  async anno(tab, prod, y) {                        // tutti i mesi dell'anno: una richiesta leggera (data + ultima modifica) e si scaricano solo le giornate nuove o cambiate
+    const mesi = Array.from({ length: 12 }, (_, i) => y + '-' + String(i + 1).padStart(2, '0')), cks = mesi.map(m => tab + '|' + prod + '|' + m);
+    if (DEMO || cks.every(c => CACHE[c])) { for (const m of mesi) await this.mese(tab, prod, m); return; }
+    const light = ok(await sb.from(tab).select('data,aggiornato_il').eq('prodotto', prod).gte('data', y + '-01-01').lte('data', y + '-12-31').order('data')).data;
+    const srv = new Map(light.map(r => [r.data, Date.parse(r.aggiornato_il)])), loc = new Map();
+    cks.forEach(c => (lsGet(c) || []).forEach(x => loc.set(x.data, x)));
+    const daFare = [...srv].filter(([d, t]) => !(loc.get(d) && loc.get(d).t === t)).map(([d]) => d), nuovi = new Map();
+    const sel = tab === 'dp_lavaggi' ? 'data,dati,altre,aggiornato_il' : 'data,dati,aggiornato_il';
+    await Promise.all(blocchi(daFare, 40).map(async b => { const r = ok(await sb.from(tab).select(sel).eq('prodotto', prod).in('data', b)); r.data.forEach(x => nuovi.set(x.data, { data: x.data, dati: x.dati, altre: x.altre, t: Date.parse(x.aggiornato_il) })); }));
+    mesi.forEach((m, i) => {
+      const righe = [...srv.keys()].filter(d => d.startsWith(m)).map(d => nuovi.get(d) || loc.get(d)).filter(Boolean);
+      lsSet(cks[i], righe); CACHE[cks[i]] = new Map(righe.map(x => [x.data, { dati: x.dati || [], altre: x.altre || 0 }]));
+    });
+  },
   async salva(tab, prod, data, dati, altre) {
     const mk = meseKey(data), ck = tab + '|' + prod + '|' + mk;
-    const vuotoGiorno = !dati.length && !(altre > 0);
+    const vuotoGiorno = !dati.length && !(altre > 0); let stampo = null;
     if (DEMO) {
       const o = demoGet(tab) || {}, k = prod + '|' + data;
       if (vuotoGiorno) delete o[k]; else o[k] = { dati, altre };
@@ -525,10 +539,10 @@ const DB = {
     } else {
       const riga = { prodotto: prod, data, dati, aggiornato_il: new Date().toISOString() };
       if (tab === 'dp_lavaggi') riga.altre = altre || 0;
-      ok(await sb.from(tab).upsert(riga));
+      ok(await sb.from(tab).upsert(riga)); stampo = Date.parse(riga.aggiornato_il);
     }
     if (CACHE[ck]) { if (vuotoGiorno) CACHE[ck].delete(data); else CACHE[ck].set(data, { dati, altre: altre || 0 }); }
-    try { localStorage.removeItem('dp:' + ck); } catch (e) { }
+    const l = lsGet(ck); if (l) lsSet(ck, [...l.filter(x => x.data !== data), ...(vuotoGiorno ? [] : [{ data, dati, altre: altre || 0, t: stampo }])].sort((a, b) => a.data < b.data ? -1 : 1));      // copia locale aggiornata sul posto
   },
   async tutteImp() {
     if (DEMO) return demoGet('imp') || {};
@@ -560,6 +574,11 @@ const DB = {
     for (const b of blocchi(lotti, 150)) { const r = ok(await sb.rpc('lav_lotti_registro', { p_lotti: b })); out.push(...r.data); }
     return out;
   },
+  async firmaLavaggi(prod) {                        // «firma» dei lavaggi (quanti sono + ultima modifica): se non cambia, le medie dei lotti salvate sul computer sono ancora valide
+    if (DEMO) return null;
+    const r = ok(await sb.from('dp_lavaggi').select('aggiornato_il', { count: 'exact' }).eq('prodotto', prod).order('aggiornato_il', { ascending: false }).limit(1));
+    return r.count + ':' + (r.data[0] ? r.data[0].aggiornato_il : '');
+  },
   async info(prod, lotti) {                         // media peso, matricola, mese/anno dai lavaggi (tutti gli anni)
     if (!lotti.length) return [];
     if (DEMO) {
@@ -571,9 +590,8 @@ const DB = {
       }));
       return [...m.values()].map(x => ({ ...x, media: x.s.length ? x.s.reduce((a, b) => a + b, 0) / x.s.length : null }));
     }
-    const out = [];
-    for (const b of blocchi(lotti, 150)) { const r = ok(await sb.rpc('dp_lotti_info', { p_prodotto: prod, p_lotti: b })); out.push(...r.data); }
-    return out;
+    const rr = await Promise.all(blocchi(lotti, 150).map(async b => ok(await sb.rpc('dp_lotti_info', { p_prodotto: prod, p_lotti: b })).data));
+    return rr.flat();
   },
   async lottiLavorazioni(prod, lotti, escludi) {
     if (!lotti.length) return [];
@@ -614,13 +632,19 @@ async function caricaRegistro(lotti) {
     r.forEach(x => { if (!REG.get(x.lotto)) REG.set(x.lotto, daRegistro(x)); });
   } catch (e) { toast('Registro lotti non raggiungibile: ' + (e.message || e), true); }
 }
+const INFO_LS = { PR: false, GP: false };         // true quando la copia salvata sul computer è già stata controllata in questa sessione
 async function caricaInfo(prod, lotti) {
+  if (!INFO_LS[prod] && !DEMO) {
+    INFO_LS[prod] = true;
+    try { const sv = lsGet('info|' + prod), firma = await DB.firmaLavaggi(prod); if (sv && sv.firma === firma) sv.d.forEach(([l, v]) => INFO[prod].set(l, v)); } catch (e) { }
+  }
   const nuovi = [...new Set(lotti.filter(l => l && !INFO[prod].has(l)))];
   if (!nuovi.length) return;
   try {
-    const r = await DB.info(prod, nuovi);
+    const firma = DEMO ? null : await DB.firmaLavaggi(prod), r = await DB.info(prod, nuovi);
     nuovi.forEach(l => INFO[prod].set(l, null));
     r.forEach(x => INFO[prod].set(x.lotto, { matr: normMatr(x.matr), mese: x.mese, anno: x.anno, media: x.media == null ? null : +x.media, n_righe: +x.n_righe, n_forme: +x.n_forme }));
+    if (!DEMO) lsSet('info|' + prod, { firma, d: [...INFO[prod]] });
   } catch (e) { toast('Lettura lavaggi non riuscita: ' + (e.message || e), true); }
 }
 const infoLotto = (prod, l) => INFO[prod].get(l) || null;
@@ -1854,6 +1878,7 @@ async function pgPeriodo(tipo) {
 const input = (id, v, extra) => `<input id="${id}" value="${esc(v ?? '')}" ${extra || ''}>`;
 async function mesiIntervallo(tab, da, a) {                       // carica tutti i mesi tra due date e unisce le giornate
   const out = new Map(); let mk = meseKey(da);
+  if (da.slice(0, 4) === a.slice(0, 4) && meseKey(a) >= meseAdd(meseKey(da), 3)) await DB.anno(tab, S.prod, da.slice(0, 4));       // periodo lungo nello stesso anno: sincronizzazione leggera, si scaricano solo le giornate cambiate
   while (mk <= meseKey(a)) { const m = await DB.mese(tab, S.prod, mk); m.forEach((v, d) => { if (d >= da && d <= a) out.set(d, v); }); mk = meseAdd(mk, 1); }
   return out;
 }
