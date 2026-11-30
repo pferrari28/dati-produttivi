@@ -1693,7 +1693,7 @@ function righeElenco(tipo, mappa) {
 const tipoColonna = cols => cols.map(c => c.t === 'i0' ? { ...c, t: 't' } : c);
 let TAB_ELENCO = null;
 // ---- modifiche dall'elenco del mese ----
-const ELENCO = { tipo: null, mk: null, mappa: new Map(), mod: new Set() };
+const ELENCO = { tipo: null, mk: null, mappa: new Map(), mod: new Set(), tok: 0 };
 function aggiornaBarraElenco() { const b = $('el-bar'); if (b) b.style.display = ELENCO.mod.size ? '' : 'none'; }
 async function spostaRigaElenco(tipo, row, raw) {                       // cambia la data di una riga: la sposta nella giornata indicata (anche di un altro mese)
   const nuova = parseData(raw, +row._d.slice(0, 4));
@@ -1740,8 +1740,13 @@ async function salvaElenco() {
 
 async function pgElenco(tipo, mantieni) {
   const sc0 = (() => { const w = document.querySelector('#elenco-corpo .sheet-wrap'); return w ? [w.scrollTop, w.scrollLeft] : null; })();
-  const mk = MESE_SEL[tipo].slice(0, 4), mappa = await mesiIntervallo(TIPI[tipo].tab, mk + '-01-01', mk + '-12-31');       // elenco dell'anno: l'anno è in mk
-  if (tipo === 'lavorazioni') await caricaInfo(S.prod, [...new Set([...mappa.values()].flatMap(g => g.dati.map(r => r.lotto)).filter(Boolean))]);
+  const mk = MESE_SEL[tipo].slice(0, 4), tab = TIPI[tipo].tab, oggi = isoOggi(), tok = ++ELENCO.tok;
+  const tuttoInCache = Array.from({ length: 12 }, (_, i) => tab + '|' + S.prod + '|' + mk + '-' + String(i + 1).padStart(2, '0')).every(c => CACHE[c]);
+  const parziale = mk === oggi.slice(0, 4) && !tuttoInCache;                       // anno in corso: prima si mostrano subito il mese in corso e quello precedente, il resto si carica a pagina aperta
+  const m1 = meseAdd(meseKey(oggi), -1), da = parziale ? (m1 < mk + '-01' ? mk + '-01' : m1 + '-01') : mk + '-01', a = parziale ? fineMese(meseKey(oggi)) : mk + '-12-31';
+  const mappa = await mesiIntervallo(tab, da, a);
+  const lottiDi = mp => [...new Set([...mp.values()].flatMap(g => g.dati.map(r => r.lotto)).filter(Boolean))];
+  if (tipo === 'lavorazioni') await caricaInfo(S.prod, lottiDi(mappa));
   ELENCO.tipo = tipo; ELENCO.mk = mk; ELENCO.mappa = new Map([...mappa].map(([d, g]) => [d, { ...g, dati: g.dati.map(r => ({ ...r })) }]));   // copia di lavoro: le modifiche non toccano la cache finché non si salva
   const cols = tipoColonna(colsElenco(tipo)), rows = righeElenco(tipo, ELENCO.mappa);
   const box = $('elenco-corpo'); if (!box) return;
@@ -1753,6 +1758,21 @@ async function pgElenco(tipo, mantieni) {
   const wrap = box.querySelector('.sheet-wrap');
   if (mantieni && sc0 && wrap) { wrap.scrollTop = sc0[0]; wrap.scrollLeft = sc0[1]; }
   else if (wrap) wrap.scrollTop = wrap.scrollHeight;       // si apre già in fondo, sulle ultime righe
+  if (parziale) {                                                               // resto dell'anno in coda, a pagina già aperta
+    const info = $('elenco-info'); if (info) info.textContent = 'Carico gli altri mesi…';
+    (async () => {
+      try {
+        const full = await mesiIntervallo(tab, mk + '-01', mk + '-12-31');
+        if (tipo === 'lavorazioni') await caricaInfo(S.prod, lottiDi(full));
+        if (tok !== ELENCO.tok || !document.body.contains(box)) return;           // nel frattempo si è cambiata pagina o anno
+        full.forEach((g, d) => { if (!ELENCO.mappa.has(d)) ELENCO.mappa.set(d, { ...g, dati: g.dati.map(r => ({ ...r })) }); });
+        const w = box.querySelector('.sheet-wrap'), dist = w ? w.scrollHeight - w.scrollTop : 0, inFondo = w && w.scrollHeight - w.scrollTop - w.clientHeight < 6;
+        TAB_ELENCO.rows = righeElenco(tipo, ELENCO.mappa); TAB_ELENCO.disegna();
+        const w2 = box.querySelector('.sheet-wrap'); if (w2) w2.scrollTop = inFondo ? w2.scrollHeight : Math.max(0, w2.scrollHeight - dist);   // chi guarda le ultime righe non si vede spostare nulla
+        if (info) info.textContent = '';
+      } catch (e) { const info2 = $('elenco-info'); if (info2) info2.textContent = ''; toast('Caricamento degli altri mesi non riuscito: ' + (e.message || e), true); }
+    })();
+  }
   $('elenco-x').onclick = e => {
     const x = e.target.dataset.x; if (!x) return; const tit = `${TIPI[tipo].nome} ${PRODOTTI[S.prod]} ${mk}`;
     if (x === 'stampa') stampaTabella(TAB_ELENCO, tit, 'Elenco dell\'anno', 'landscape'); else esportaTabella(TAB_ELENCO, `${TIPI[tipo].nome}_${S.prod}_${mk}`, TIPI[tipo].nome);
@@ -1840,8 +1860,7 @@ async function pgPeriodo(tipo) {
   const carica = async () => {
     if (!leggiIntervallo(id)) { $('per-corpo').innerHTML = '<div class="empty">Scrivi le date (per esempio 101026 e 101126) oppure scegli «Mese corrente».</div>'; T = null; return; }
     const i = INTERVALLO[id], mappa = await mesiIntervallo(TIPI[tipo].tab, i.da, i.a);
-    if (tipo === 'lavorazioni') await caricaInfo(S.prod, [...new Set([...mappa.values()].flatMap(g => g.dati.map(r => r.lotto)).filter(Boolean))]);
-    const cols = tipoColonna(colsElenco(tipo)), rows = righeElenco(tipo, mappa);
+      const cols = tipoColonna(colsElenco(tipo)), rows = righeElenco(tipo, mappa);
     T = Tabella($('per-corpo'), { cols, rows, colData: tipo === 'lavorazioni' ? S.prod : null, sepMese: 'giorno' });
   };
   $(id + '-mese').onclick = () => { INTERVALLO[id] = meseCorrenteInt(); pgPeriodo(tipo); };
