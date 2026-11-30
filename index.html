@@ -530,6 +530,7 @@ const DB = {
   async salva(tab, prod, data, dati, altre) {
     const mk = meseKey(data), ck = tab + '|' + prod + '|' + mk;
     const vuotoGiorno = !dati.length && !(altre > 0); let stampo = null;
+    if (tab === 'dp_lavaggi') { const vecchie = CACHE[ck] && CACHE[ck].get(data); infoStale(prod, vecchie || CACHE[ck] ? [...(vecchie ? vecchie.dati : []), ...dati].map(r => r.lotto).filter(Boolean) : null); }   // medie dei lotti toccati da questo salvataggio
     if (DEMO) {
       const o = demoGet(tab) || {}, k = prod + '|' + data;
       if (vuotoGiorno) delete o[k]; else o[k] = { dati, altre };
@@ -632,19 +633,37 @@ async function caricaRegistro(lotti) {
     r.forEach(x => { if (!REG.get(x.lotto)) REG.set(x.lotto, daRegistro(x)); });
   } catch (e) { toast('Registro lotti non raggiungibile: ' + (e.message || e), true); }
 }
-const INFO_LS = { PR: false, GP: false };         // true quando la copia salvata sul computer è già stata controllata in questa sessione
+const INFO_COPIA = { PR: null, GP: null }, INFO_FIRMA = { PR: null, GP: null };
+function infoDaCopia(prod) {                       // copia delle medie lotti salvata sul computer: una sola verifica per sessione (in parallelo agli altri caricamenti)
+  if (INFO_COPIA[prod]) return INFO_COPIA[prod];
+  return INFO_COPIA[prod] = (async () => {
+    if (DEMO) return;
+    try {
+      const sv = lsGet('info|' + prod), firma = await DB.firmaLavaggi(prod); INFO_FIRMA[prod] = firma;
+      if (!sv) return;
+      if (sv.firma === firma) { sv.d.forEach(([l, v]) => INFO[prod].set(l, v)); return; }
+      const sp = x => { const i = (x || '').indexOf(':'); return [+(x || '').slice(0, i), (x || '').slice(i + 1)]; }, [c0, mx] = sp(sv.firma), [c1] = sp(firma);
+      if (!mx || c1 < c0) return;                  // ci sono state cancellazioni: si riparte da zero
+      const camb = ok(await sb.from('dp_lavaggi').select('dati').eq('prodotto', prod).gt('aggiornato_il', mx)).data;      // solo le giornate cambiate dall'ultima volta
+      const stale = new Set(); camb.forEach(g => (g.dati || []).forEach(r => r.lotto && stale.add(r.lotto)));
+      sv.d.forEach(([l, v]) => { if (!stale.has(l)) INFO[prod].set(l, v); });
+    } catch (e) { }
+  })();
+}
+function infoStale(prod, lotti) {                  // dopo un salvataggio dei lavaggi: si rifanno solo le medie dei lotti toccati
+  if (!lotti) { INFO[prod].clear(); try { localStorage.removeItem('dp:info|' + prod); } catch (e) { } return; }
+  const st = new Set(lotti); st.forEach(l => INFO[prod].delete(l));
+  const sv = lsGet('info|' + prod); if (sv) { sv.d = sv.d.filter(([l]) => !st.has(l)); lsSet('info|' + prod, sv); }
+}
 async function caricaInfo(prod, lotti) {
-  if (!INFO_LS[prod] && !DEMO) {
-    INFO_LS[prod] = true;
-    try { const sv = lsGet('info|' + prod), firma = await DB.firmaLavaggi(prod); if (sv && sv.firma === firma) sv.d.forEach(([l, v]) => INFO[prod].set(l, v)); } catch (e) { }
-  }
+  await infoDaCopia(prod);
   const nuovi = [...new Set(lotti.filter(l => l && !INFO[prod].has(l)))];
   if (!nuovi.length) return;
   try {
-    const firma = DEMO ? null : await DB.firmaLavaggi(prod), r = await DB.info(prod, nuovi);
+    const r = await DB.info(prod, nuovi);
     nuovi.forEach(l => INFO[prod].set(l, null));
     r.forEach(x => INFO[prod].set(x.lotto, { matr: normMatr(x.matr), mese: x.mese, anno: x.anno, media: x.media == null ? null : +x.media, n_righe: +x.n_righe, n_forme: +x.n_forme }));
-    if (!DEMO) lsSet('info|' + prod, { firma, d: [...INFO[prod]] });
+    if (!DEMO && INFO_FIRMA[prod]) lsSet('info|' + prod, { firma: INFO_FIRMA[prod], d: [...INFO[prod]] });
   } catch (e) { toast('Lettura lavaggi non riuscita: ' + (e.message || e), true); }
 }
 const infoLotto = (prod, l) => INFO[prod].get(l) || null;
@@ -1651,7 +1670,6 @@ async function salvaGiornata() {
     const pulite = righe.map(r => { const o = { ...r }; Object.keys(o).forEach(k => { if (o[k] === '' || o[k] == null) delete o[k]; }); return o; });
     await DB.salva(TIPI[tipo].tab, S.prod, data, pulite, tipo === 'lavaggi' ? num(CUR.altre) : 0);
     CUR.righe = righe; CUR.dirty = false; CUR.esiste = pulite.length > 0 || num(CUR.altre) > 0;
-    if (tipo === 'lavaggi') INFO[S.prod].clear();                                 // le medie dei lotti possono essere cambiate
     let e = 0, w = 0; CUR.righe.forEach((_, i) => Object.values(controlli(tipo, i)).forEach(m => m.lv === 'e' ? e++ : m.lv === 'w' ? w++ : 0));
     toast(`Giornata del ${isoToIt(data)} salvata${msgUnite}${e || w ? ` · ${e} errori, ${w} avvisi` : ''}`);
     disegnaFoglio(); aggiornaStato();
@@ -1731,7 +1749,7 @@ async function salvaElenco() {
       await DB.salva(TIPI[tipo].tab, S.prod, d, pulite, tipo === 'lavaggi' ? num(g.altre) : 0);
     }
     const avvisi = tipo === 'lavaggi' ? giorni.flatMap(d => mediaFuoriRange(ELENCO.mappa.get(d).dati, d)) : [];
-    ELENCO.mod.clear(); if (tipo === 'lavaggi') INFO[S.prod].clear();
+    ELENCO.mod.clear();
     toast(`Modifiche salvate (${giorni.length} ${giorni.length === 1 ? 'giornata' : 'giornate'})`);
     pgElenco(tipo, true);
     avvisoMedie(avvisi);
@@ -1744,7 +1762,7 @@ async function pgElenco(tipo, mantieni) {
   const tuttoInCache = Array.from({ length: 12 }, (_, i) => tab + '|' + S.prod + '|' + mk + '-' + String(i + 1).padStart(2, '0')).every(c => CACHE[c]);
   const parziale = mk === oggi.slice(0, 4) && !tuttoInCache;                       // anno in corso: prima si mostrano subito il mese in corso e quello precedente, il resto si carica a pagina aperta
   const m1 = meseAdd(meseKey(oggi), -1), da = parziale ? (m1 < mk + '-01' ? mk + '-01' : m1 + '-01') : mk + '-01', a = parziale ? fineMese(meseKey(oggi)) : mk + '-12-31';
-  const mappa = await mesiIntervallo(tab, da, a);
+  const [mappa] = await Promise.all([mesiIntervallo(tab, da, a), tipo === 'lavorazioni' ? infoDaCopia(S.prod) : null]);
   const lottiDi = mp => [...new Set([...mp.values()].flatMap(g => g.dati.map(r => r.lotto)).filter(Boolean))];
   if (tipo === 'lavorazioni') await caricaInfo(S.prod, lottiDi(mappa));
   ELENCO.tipo = tipo; ELENCO.mk = mk; ELENCO.mappa = new Map([...mappa].map(([d, g]) => [d, { ...g, dati: g.dati.map(r => ({ ...r })) }]));   // copia di lavoro: le modifiche non toccano la cache finché non si salva
@@ -2094,7 +2112,6 @@ async function pgBackup() {
           mk = meseAdd(mk, 1);
         }
       }
-      INFO[S.prod].clear();
       out.innerHTML = `<span class="okbox">Compilati ${cambiate} campi in ${giorni} giornate.</span>${restano.size ? `<p>Lotti non trovati nel Registro lotti (${restano.size}): ${[...restano].slice(0, 40).join(', ')}${restano.size > 40 ? '…' : ''}</p>` : ''}`;
     } catch (e) { out.innerHTML = `<span class="errbox">Errore: ${esc(e.message || e)}</span>`; }
   };
