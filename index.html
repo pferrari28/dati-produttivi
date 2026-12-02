@@ -357,6 +357,14 @@ body.side-chiusa .side{display:none;}
 body.side-chiusa .main-area{padding-left:40px;}
 body.menu-alto .side-toggle, body.menu-basso .side-toggle{display:none;}
 @media print{.side-toggle,.side-open{display:none !important;}}
+
+/* Totale lavaggi: tutta la tabella su una sola pagina A4 orizzontale */
+@media print{
+  #print-area.una-pag h2{font-size:13pt;margin:0 0 2px;}
+  #print-area.una-pag .psub{font-size:9pt;margin:0 0 4px;}
+  #print-area.una-pag table{font-size:10pt;line-height:1.12;page-break-inside:avoid;break-inside:avoid;}
+  #print-area.una-pag th,#print-area.una-pag td{padding:1px 4px;}
+}
 </style></head>
 <body>
 <script src="vendor/supabase.js"></script>
@@ -724,7 +732,7 @@ function stampaHTML(titolo, sub, tabellaHtml, orient, alto, centra, clsPa) {
   let st = document.getElementById('page-style'); if (!st) { st = document.createElement('style'); st.id = 'page-style'; document.head.appendChild(st); }
   st.textContent = `@page{size:A4 landscape;margin:10mm;}`;                  // tutte le stampe in orizzontale
   let pa = $('print-area'); if (!pa) { pa = document.createElement('div'); pa.id = 'print-area'; pa.className = 'printonly'; document.body.appendChild(pa); }
-  pa.classList.toggle('alto', !!alto); pa.classList.toggle('centra', !!centra); pa.classList.toggle('titolo-rosso', clsPa === 'titolo-rosso');                              // righe più alte per le stampe che lo chiedono
+  pa.classList.toggle('alto', !!alto); pa.classList.toggle('centra', !!centra); pa.classList.toggle('titolo-rosso', clsPa === 'titolo-rosso'); pa.classList.toggle('una-pag', clsPa === 'una-pag');                              // righe più alte per le stampe che lo chiedono
   pa.innerHTML = `${titolo ? `<h2>${esc(titolo)}</h2><div class="psub">${esc(sub || '')}</div>` : ''}${tabellaHtml}`;   // senza titolo (modulo prestampato) stampa solo la tabella
   const t = document.title; document.title = titolo.replace(/[^\w\- ]+/g, '').trim() || 'Dati produttivi';
   setTimeout(() => { window.print(); setTimeout(() => { document.title = t; }, 500); }, 60);
@@ -2017,7 +2025,7 @@ async function pgTotaleLavaggi() {
   $('a-prev').onclick = () => { ANNO_TOT--; pgTotaleLavaggi(); }; $('a-next').onclick = () => { ANNO_TOT++; pgTotaleLavaggi(); };
   $('v-tutte').onclick = () => { VISTA_TOT = 'tutte'; pgTotaleLavaggi(); }; $('v-altre').onclick = () => { VISTA_TOT = 'altre'; pgTotaleLavaggi(); };
   const tit = solo ? `Forme lavate per ${altroNome} ${PRODOTTI[S.prod]} ${ANNO_TOT}` : `Totale lavaggi ${PRODOTTI[S.prod]} ${ANNO_TOT}`;
-  $('t-stampa').onclick = () => stampaHTML(tit, 'Forme lavate per giorno', tab.replace('class="sheet tab-ro" id="tot-tab" style="width:auto"', ''), 'landscape');
+  $('t-stampa').onclick = () => stampaHTML(tit, 'Forme lavate per giorno', tab.replace('class="sheet tab-ro" id="tot-tab" style="width:auto"', ''), 'landscape', false, false, 'una-pag');
   $('t-xlsx').onclick = () => scarica(xlsxSemplice([{ nome: solo ? 'Solo ' + altroNome : 'Totale lavaggi', righe: righe.map((r, ri) => ri ? r.map((v, i) => i && v !== '' ? +v : v) : r), grassetto: [0, righe.length - 1], larghezze: [10, ...Array(12).fill(12)] }]), `${solo ? 'Forme_' + altroNome : 'TotaleLavaggi'}_${S.prod}_${ANNO_TOT}.xlsx`);
   selezioneSommaTabella($('tot-tab'));
 }
