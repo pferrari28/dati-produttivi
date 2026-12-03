@@ -1434,6 +1434,7 @@ function eventiFoglio(box) {
     const inp = e.target; if (inp.tagName !== 'INPUT' || /^deleteContent/.test(e.inputType || '')) return;
     const td = inp.closest('td'); if (!td) return; const k = td.dataset.f, c = colsGiorno(CUR.tipo).find(x => x.k === k);
     if (!c || !['cod', 'matr', 'fmt', 'linea'].includes(c.t)) return;
+    if (c.t === 'matr' && CUR.tipo === 'lavaggi' && S.prod === 'PR') return;           // Reggiano, lavaggi: niente completamento sulle matricole (257 e 2577 esistono entrambe)
     const v = inp.value; if (!v || inp.selectionStart !== v.length) return;
     if (CUR.tipo === 'lavaggi' && c.t === 'cod') { const tp = TIPOLOGIE()[v.trim().toUpperCase()]; if (tp) { inp.value = tp; inp.setSelectionRange(1, tp.length); return; } }
     const cand = new Set(); CUR.righe.forEach(r => { const x = c.t === 'cod' ? calcRiga(CUR.tipo, r, CUR.data).codice : r[k]; if (x) cand.add(String(x)); });
