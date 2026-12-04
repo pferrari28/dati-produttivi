@@ -365,6 +365,15 @@ body.menu-alto .side-toggle, body.menu-basso .side-toggle{display:none;}
   #print-area.una-pag table{font-size:10pt;line-height:1.12;page-break-inside:avoid;break-inside:avoid;}
   #print-area.una-pag th,#print-area.una-pag td{padding:1px 4px;}
 }
+
+/* stampa polpa: uguale all'Excel (Calibri, tutto centrato, righe alte, titolo rosso su fondo giallo/verde) */
+#print-area.titolo-rosso h2{font-weight:700;display:inline-block;padding:0 6px;background:var(--tit,#FFFF00);}
+#print-area .sp-polpa{font-family:Calibri,Carlito,'Segoe UI',Arial,sans-serif;}
+#print-area .sp-polpa table{table-layout:fixed;font-size:10pt;}
+#print-area .sp-polpa th{font-weight:700;text-align:center;vertical-align:middle;height:11mm;padding:1px 3px;background:#fff;}
+#print-area .sp-polpa td{text-align:center;vertical-align:middle;height:11mm;padding:1px 2px;}
+#print-area .sp-polpa td.n{text-align:right;padding-right:6px;}
+#print-area .sp-polpa tr.tot td{font-weight:700;background:#fff;font-size:inherit;}
 </style></head>
 <body>
 <script src="vendor/supabase.js"></script>
@@ -1973,18 +1982,8 @@ async function pgPolpa() {
   $('polpa-oggi').onclick = () => { INTERVALLO.polpa = { da: isoOggi(), a: isoOggi() }; pgPolpa(); };
   $('polpa-da').onchange = $('polpa-a').onchange = carica;
   $('polpa-x').onclick = e => { const x = e.target.dataset.x; if (!x || !T) return; const i = INTERVALLO.polpa, sub = `dal ${isoToIt(i.da)} al ${isoToIt(i.a)}`;
-    if (x === 'stampa') {
-      const colRiga = gp ? '#E2EFDA' : '#FFFF00';                   // colore delle celle con il numero riga: giallo reggiano, verde padano
-      const isTL = r => /TAGLIO\s*LISCIO|^TL$/i.test(String(r.linea || ''));
-      const colsP = T.cols.map(c => c.k === 'forme' ? { ...c, tot: 0 } : c.k === 'n' ? { ...c, bg: colRiga, fc: '#FF0000', fh: '#FF0000' } : c.k === 'polpa' ? { ...c, pw: '82mm' } : c.k === 'linea' ? { ...c, bgIf: r => isTL(r) ? '#FFFF00' : null } : c);
-      colsP.push({ k: 'n2', kv: 'n', l: 'Num. riga', al: 'c', pw: '15mm', pwMax: 1, bg: colRiga, fc: '#FF0000', fh: '#FF0000' });      // numero riga anche in fondo
-      let TS = { ...T, cols: colsP, vis: T.vis.map(r => /TAGLIO\s*LISCIO/i.test(String(r.linea || '')) ? { ...r, linea: 'TL' } : r), etNear: true };      // in stampa TAGLIO LISCIO diventa TL, evidenziato in giallo      // totale solo sui kg, con la scritta TOTALE nella cella accanto
-      if (gp) {                                   // Grana Padano: in stampa una sola colonna con polpa + 18% dei piatti (taglio liscio), senza distinguerli
-        const cols = TS.cols.filter(c => c.k !== 'q' && c.k !== 'ab'), vis = TS.vis.map(r => ({ ...r, polpa: r.polpa == null && !num(r.q) ? null : r.ab }));
-        TS = { ...TS, cols, vis, totali: v => { const o = {}; cols.forEach(c => { if (c.tot) o[c.k] = v.reduce((s, r) => s + num(r[c.k]), 0); }); return o; } };
-      }
-      stampaTabella(TS, 'DATI LAVORAZIONE ' + (gp ? 'GRANA PADANO' : 'PARMIGIANO REGGIANO'), sub, 'landscape', true, true, '', 'titolo-rosso');
-    } else esportaTabella(T, `Polpa_${S.prod}_${i.da}_${i.a}`, 'Polpa'); };
+    if (x === 'stampa') stampaPolpa(T, sub);
+    else esportaTabella(T, `Polpa_${S.prod}_${i.da}_${i.a}`, 'Polpa'); };
   await carica();
 }
 
@@ -2431,24 +2430,39 @@ function xlLavorazioni(T, nome) {
 }
 
 // ---- POLPA ----
-function xlPolpa(T, nome) {
-  const gp = S.prod === 'GP', Y = GIALLO, R = gp ? VERDE : GIALLO;
+const MESI_IT = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+function specPolpa() {                                   // colonne della polpa: le usano sia l'Excel sia la stampa diretta, così escono uguali
+  const gp = S.prod === 'GP', R = gp ? VERDE : GIALLO;
   const kg = r => gp ? (r.polpa == null && !num(r.q) ? '' : nv(r.ab)) : nv(r.polpa);
+  const acc = (x, fmt) => x === '' || x == null ? '' : (+x === 0 ? '-' : fmt(+x));   // formato contabilità: lo zero diventa «-»
   const spec = [
-    { l: 'NUM RIGA', w: 10.7, hf: R, df: R, fc: 'FF0000', db: 1, al: 'center', f: 0, v: r => numOrTxt(r.n) },
-    { l: 'LOTTO', w: 13.7, db: 1, al: 'center', v: r => r.lotto || '' },
-    { l: 'DATA', w: 15.7, al: 'center', f: FMT_X.data, v: r => serData(r.data) },
-    { l: 'MATRICOLA', w: 20.3, al: 'center', v: r => numOrTxt(r.matr) },
-    { l: 'MESE/ANNO', w: 21.3, al: 'center', f: FMT_X.mmmyy, v: r => serMese(r.mese, r.anno) },
-    { l: 'N. FORME INGRESSO', w: 18.7, al: 'center', f: FMT_X.int, v: r => nv(r.forme) },
-    { l: 'FORMATO', w: 18.7, al: 'center', v: r => r.fmt || '' },
-    { l: 'LINEA', w: 25.7, db: 1, al: 'center', v: r => r.linea || '' },
-    { l: 'KG POLPA', w: 81.7, al: 'center', f: FMT_X.kg2, v: kg, tot: 'polpa' },
-    { l: 'NUM RIGA', w: 10.7, hf: R, df: R, fc: 'FF0000', db: 1, al: 'center', f: 0, v: r => numOrTxt(r.n) },
+    { l: 'NUM RIGA', w: 10.7, hf: R, df: R, fc: 'FF0000', db: 1, al: 'center', f: 0, v: r => numOrTxt(r.n), pv: r => r.n ?? '' },
+    { l: 'LOTTO', w: 13.7, db: 1, al: 'center', v: r => r.lotto || '', pv: r => r.lotto || '' },
+    { l: 'DATA', w: 15.7, al: 'center', f: FMT_X.data, v: r => serData(r.data), pv: r => r.data ? isoToIt(r.data) : '' },
+    { l: 'MATRICOLA', w: 20.3, al: 'center', v: r => numOrTxt(r.matr), pv: r => r.matr ?? '' },
+    { l: 'MESE/ANNO', w: 21.3, al: 'center', f: FMT_X.mmmyy, v: r => serMese(r.mese, r.anno), pv: r => (+r.mese && +r.anno) ? MESI_IT[+r.mese - 1] + '-' + String(r.anno).slice(-2) : '' },
+    { l: 'N. FORME INGRESSO', w: 18.7, al: 'center', f: FMT_X.int, v: r => nv(r.forme), pv: r => acc(nv(r.forme), fmtKg0), num: 1 },
+    { l: 'FORMATO', w: 18.7, al: 'center', v: r => r.fmt || '', pv: r => r.fmt || '' },
+    { l: 'LINEA', w: 25.7, db: 1, al: 'center', v: r => r.linea || '', pv: r => r.linea || '' },
+    { l: 'KG POLPA', w: 81.7, al: 'center', f: FMT_X.kg2, v: kg, pv: r => acc(kg(r), fmtKg), num: 1, tot: 'polpa' },
+    { l: 'NUM RIGA', w: 10.7, hf: R, df: R, fc: 'FF0000', db: 1, al: 'center', f: 0, v: r => numOrTxt(r.n), pv: r => r.n ?? '' },
   ];
+  return { gp, R, kg, spec };
+}
+function xlPolpa(T, nome) {
+  const { gp, R, kg, spec } = specPolpa();
   const somma = T.vis.reduce((a, r) => a + (+kg(r) || 0), 0);
   const f = foglioElenco('POLPA', 'DATI LAVORAZIONE ' + (gp ? 'GRANA PADANO' : 'PARMIGIANO REGGIANO'), spec, T.vis, { polpa: somma }, { sz: 15, hH: 39.95, rH: 39.95, titH: 21, titRosso: 1, titFill: R, etTot: 7 });
   scarica(xlsxFormato([f]), nome + '.xlsx'); return true;
+}
+// stampa diretta della polpa: stesse colonne, stessi nomi, stessi colori e stessa impostazione dell'Excel (carattere Calibri, tutto centrato, righe alte)
+function stampaPolpa(T, sub) {
+  const { gp, R, kg, spec } = specPolpa(), hex = c => c ? '#' + c.replace(/^FF(?=[0-9A-F]{6}$)/, '') : '', tot = T.vis.reduce((a, r) => a + (+kg(r) || 0), 0), W = spec.reduce((a, c) => a + c.w, 0);
+  const th = spec.map(c => `<th style="width:${(c.w / W * 100).toFixed(2)}%;${c.hf ? `background:${hex(c.hf)} !important;` : ''}${c.fc ? `color:${hex(c.fc)} !important;` : ''}">${esc(c.l)}</th>`).join('');
+  const tb = T.vis.map(r => '<tr>' + spec.map(c => `<td class="${c.num ? 'n' : ''}" style="${c.db ? 'font-weight:700;' : ''}${c.df ? `background:${hex(c.df)} !important;` : ''}${c.fc ? `color:${hex(c.fc)} !important;` : ''}">${esc(String(c.pv(r)))}</td>`).join('') + '</tr>').join('');
+  const tf = `<tr class="tot">${spec.map((c, i) => i === 7 ? '<td>TOTALE</td>' : c.tot ? `<td class="n">${fmtKg(tot)}</td>` : '<td></td>').join('')}</tr>`;
+  stampaHTML('DATI LAVORAZIONE ' + (gp ? 'GRANA PADANO' : 'PARMIGIANO REGGIANO'), sub, `<div class="sp-polpa" style="--tit:${hex(R)}"><table><thead><tr>${th}</tr></thead><tbody>${tb}${tf}</tbody></table></div>`, 'landscape', false, false, 'titolo-rosso');
+  $('print-area').style.setProperty('--tit', hex(R));        // colore di fondo del titolo: giallo reggiano, verde padano
 }
 
 // ---- STAMPA REGISTRAZIONE AS400 ----
