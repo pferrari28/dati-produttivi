@@ -1723,7 +1723,7 @@ function righeElenco(tipo, mappa) {
 const tipoColonna = cols => cols.map(c => c.t === 'i0' ? { ...c, t: 't' } : c);
 let TAB_ELENCO = null;
 // ---- modifiche dall'elenco del mese ----
-const ELENCO = { tipo: null, mk: null, mappa: new Map(), mod: new Set(), tok: 0 };
+const ELENCO = { tipo: null, mk: null, mappa: new Map(), mod: new Set(), tok: 0, dopo: null };   // dopo: cosa rifare dopo Salva/Annulla (null = ricarica l'elenco dell'anno; nella ricerca tra date ricarica il periodo)
 function aggiornaBarraElenco() { const b = $('el-bar'); if (b) b.style.display = ELENCO.mod.size ? '' : 'none'; }
 async function spostaRigaElenco(tipo, row, raw) {                       // cambia la data di una riga: la sposta nella giornata indicata (anche di un altro mese)
   const nuova = parseData(raw, +row._d.slice(0, 4));
@@ -1763,14 +1763,14 @@ async function salvaElenco() {
     const avvisi = tipo === 'lavaggi' ? giorni.flatMap(d => mediaFuoriRange(ELENCO.mappa.get(d).dati, d)) : [];
     ELENCO.mod.clear();
     toast(`Modifiche salvate (${giorni.length} ${giorni.length === 1 ? 'giornata' : 'giornate'})`);
-    pgElenco(tipo, true);
+    (ELENCO.dopo || (() => pgElenco(tipo, true)))();
     avvisoMedie(avvisi);
   } catch (e) { toast('Salvataggio non riuscito: ' + (e.message || e), true); }
 }
 
 async function pgElenco(tipo, mantieni) {
   const sc0 = (() => { const w = document.querySelector('#elenco-corpo .sheet-wrap'); return w ? [w.scrollTop, w.scrollLeft] : null; })();
-  const mk = MESE_SEL[tipo].slice(0, 4), tab = TIPI[tipo].tab, oggi = isoOggi(), tok = ++ELENCO.tok;
+  const mk = MESE_SEL[tipo].slice(0, 4), tab = TIPI[tipo].tab, oggi = isoOggi(), tok = ++ELENCO.tok; ELENCO.dopo = null;
   const tuttoInCache = Array.from({ length: 12 }, (_, i) => tab + '|' + S.prod + '|' + mk + '-' + String(i + 1).padStart(2, '0')).every(c => CACHE[c]);
   const parziale = mk === oggi.slice(0, 4) && !tuttoInCache;                       // anno in corso: prima si mostrano subito il mese in corso e quello precedente, il resto si carica a pagina aperta
   const m1 = meseAdd(meseKey(oggi), -1), da = parziale ? (m1 < mk + '-01' ? mk + '-01' : m1 + '-01') : mk + '-01', a = parziale ? fineMese(meseKey(oggi)) : mk + '-12-31';
@@ -1816,7 +1816,7 @@ async function pgGiorno(tipo) {
   main.innerHTML = `<div class="page-title"><h2>${TIPI[tipo].nome} · ${PRODOTTI[S.prod]}</h2></div>
     <div class="subtabs"><button data-v="giorno" class="${vista === 'giorno' ? 'on' : ''}">Giornata</button><button data-v="elenco" class="${vista === 'elenco' ? 'on' : ''}">Elenco dell'anno</button><button data-v="periodo" class="${vista === 'periodo' ? 'on' : ''}">Ricerca tra date</button></div>
     <div id="corpo"></div>`;
-  main.querySelector('.subtabs').onclick = async e => { const v = e.target.dataset.v; if (!v || v === vista) return; if (ELENCO.mod.size && vista === 'elenco') return toast('Ci sono modifiche non salvate nell\'elenco: salvale o annullale', true); if (CUR.dirty && vista === 'giorno') { const r = await chiediSalvataggio(); if (r === 'annulla') return; } V[tipo] = v; pgGiorno(tipo); };
+  main.querySelector('.subtabs').onclick = async e => { const v = e.target.dataset.v; if (!v || v === vista) return; if (ELENCO.mod.size && vista !== 'giorno') return toast('Ci sono modifiche non salvate: salvale o annullale', true); if (CUR.dirty && vista === 'giorno') { const r = await chiediSalvataggio(); if (r === 'annulla') return; } V[tipo] = v; pgGiorno(tipo); };
   if (vista === 'giorno') {
     $('corpo').innerHTML = `<div class="daybar" style="top:0">
         <label for="g-data-txt">Data</label>
@@ -1885,18 +1885,26 @@ window.addEventListener('beforeunload', e => { if (CUR.dirty || ELENCO.mod.size)
 // ---- ricerca tra due date (es. dal 10/10/2026 al 10/11/2026) ----
 async function pgPeriodo(tipo) {
   const id = 'per_' + tipo, box = $('corpo');
-  box.innerHTML = barraIntervallo(id, VUOTO_INT) + '<div id="per-corpo"></div>';
+  box.innerHTML = barraIntervallo(id, VUOTO_INT) + '<div class="toolbar" style="margin:0"><span id="el-bar" style="display:none"><button class="btn amber sm" id="el-salva-b">Salva modifiche</button> <button class="btn ghost sm" id="el-annulla-b">Annulla</button></span><span class="info" id="elenco-info"></span></div><div id="per-corpo"></div>';
+  ELENCO.mod.clear(); ELENCO.tok++; ELENCO.dopo = () => carica(); ELENCO.tipo = tipo; ELENCO.mappa = new Map(); TAB_ELENCO = null;
   let T = null;
   const carica = async () => {
-    if (!leggiIntervallo(id)) { $('per-corpo').innerHTML = '<div class="empty">Scrivi le date (per esempio 101026 e 101126) oppure scegli «Mese corrente».</div>'; T = null; return; }
+    if (!leggiIntervallo(id)) { $('per-corpo').innerHTML = '<div class="empty">Scrivi le date (per esempio 101026 e 101126) oppure scegli «Mese corrente».</div>'; T = TAB_ELENCO = null; ELENCO.mappa = new Map(); ELENCO.mod.clear(); aggiornaBarraElenco(); return; }
     const i = INTERVALLO[id], mappa = await mesiIntervallo(TIPI[tipo].tab, i.da, i.a);
-      const cols = tipoColonna(colsElenco(tipo)), rows = righeElenco(tipo, mappa);
-    T = Tabella($('per-corpo'), { cols, rows, colData: tipo === 'lavorazioni' ? S.prod : null, sepMese: 'giorno' });
+    if (tipo === 'lavorazioni') { await infoDaCopia(S.prod); await caricaInfo(S.prod, [...new Set([...mappa.values()].flatMap(g => g.dati.map(r => r.lotto)).filter(Boolean))]); }
+    ELENCO.tipo = tipo; ELENCO.mod.clear(); ELENCO.mappa = new Map([...mappa].map(([d, g]) => [d, { ...g, dati: g.dati.map(r => ({ ...r })) }]));   // copia di lavoro: le modifiche non toccano la cache finché non si salva
+    const cols = tipoColonna(colsElenco(tipo)), rows = righeElenco(tipo, ELENCO.mappa);
+    T = TAB_ELENCO = Tabella($('per-corpo'), { cols, rows, colData: tipo === 'lavorazioni' ? S.prod : null, sepMese: 'giorno',
+      editable: tipo === 'lavorazioni' ? ['lotto', 'matr', 'mese', 'anno', 'forme', 'fmt', 'polpa', 'linea'] : ['data', 'lotto', 'matr', 'mese', 'anno', 'forme', 'sporco'], onEdit: (row, k, raw) => editaElenco(tipo, row, k, raw) });
+    aggiornaBarraElenco();
   };
-  $(id + '-mese').onclick = () => { INTERVALLO[id] = meseCorrenteInt(); pgPeriodo(tipo); };
-  $(id + '-azz').onclick = () => { INTERVALLO[id] = { da: '', a: '' }; pgPeriodo(tipo); };
-  $(id + '-oggi').onclick = () => { INTERVALLO[id] = { da: isoOggi(), a: isoOggi() }; pgPeriodo(tipo); };
-  $(id + '-da').onchange = $(id + '-a').onchange = carica;
+  const blocca = () => { if (ELENCO.mod.size) { toast('Ci sono modifiche non salvate: salvale o annullale', true); return true; } return false; };
+  $('el-salva-b').onclick = salvaElenco;
+  $('el-annulla-b').onclick = () => { ELENCO.mod.clear(); carica(); };
+  $(id + '-mese').onclick = () => { if (blocca()) return; INTERVALLO[id] = meseCorrenteInt(); pgPeriodo(tipo); };
+  $(id + '-azz').onclick = () => { if (blocca()) return; INTERVALLO[id] = { da: '', a: '' }; pgPeriodo(tipo); };
+  $(id + '-oggi').onclick = () => { if (blocca()) return; INTERVALLO[id] = { da: isoOggi(), a: isoOggi() }; pgPeriodo(tipo); };
+  $(id + '-da').onchange = $(id + '-a').onchange = () => { if (blocca()) { const i = INTERVALLO[id]; $(id + '-da').value = isoToIt(i.da); $(id + '-a').value = isoToIt(i.a); return; } carica(); };
   $(id + '-x').onclick = e => { const x = e.target.dataset.x; if (!x || !T) return; const i = INTERVALLO[id], sub = `dal ${isoToIt(i.da)} al ${isoToIt(i.a)}`;
     if (x === 'stampa') stampaTabella(T, `${TIPI[tipo].nome} ${PRODOTTI[S.prod]}`, sub, 'landscape'); else esportaTabella(T, `${TIPI[tipo].nome}_${S.prod}_${i.da}_${i.a}`, TIPI[tipo].nome); };
   await carica();
