@@ -1755,6 +1755,13 @@ async function spostaRigaElenco(tipo, row, raw) {                       // cambi
 }
 function editaElenco(tipo, row, k, raw) {
   if (k === 'data') { spostaRigaElenco(tipo, row, raw); return; }
+  if (tipo === 'lavaggi' && k === 'codice') {                         // codice articolo dei lavaggi: scrivi per correggerlo (mezzano, gran bon…); vuoto o uguale a quello della matricola = torna automatico
+    const g = ELENCO.mappa.get(row._d), r = g && g.dati[row._i];
+    if (r) { const tp = TIPOLOGIE()[String(raw).trim().toUpperCase()], n = norm('cod', tp || raw, r, 'cod'), def = codiceMatr(S.prod, r.matr), prima = r.cod;
+      if (n.v && n.v !== def) r.cod = n.v; else delete r.cod;
+      if (r.cod !== prima) ELENCO.mod.add(row._d); }
+    TAB_ELENCO.aggiorna(righeElenco(tipo, ELENCO.mappa)); aggiornaBarraElenco(); return;
+  }
   const g = ELENCO.mappa.get(row._d), r = g && g.dati[row._i], c = colsGiorno(tipo).find(x => x.k === k);
   if (r && c) {
     const n = norm(c.t, raw, r, k);
@@ -1792,7 +1799,7 @@ async function pgElenco(tipo, mantieni) {
   ELENCO.tipo = tipo; ELENCO.mk = mk; ELENCO.mappa = new Map([...mappa].map(([d, g]) => [d, { ...g, dati: g.dati.map(r => ({ ...r })) }]));   // copia di lavoro: le modifiche non toccano la cache finché non si salva
   const cols = tipoColonna(colsElenco(tipo)), rows = righeElenco(tipo, ELENCO.mappa);
   const box = $('elenco-corpo'); if (!box) return;
-  TAB_ELENCO = Tabella(box, { cols, rows, fit: tipo === 'lavorazioni', colData: tipo === 'lavorazioni' ? S.prod : null, sepMese: 'mese', onChange: T => { const b = $('el-canc'); if (b) b.style.display = Object.keys(T.filtri).length ? '' : 'none'; }, editable: tipo === 'lavorazioni' ? ['lotto', 'matr', 'mese', 'anno', 'forme', 'fmt', 'polpa', 'linea'] : ['data', 'lotto', 'matr', 'mese', 'anno', 'forme', 'sporco'], onEdit: (row, k, raw) => editaElenco(tipo, row, k, raw) });
+  TAB_ELENCO = Tabella(box, { cols, rows, fit: tipo === 'lavorazioni', colData: tipo === 'lavorazioni' ? S.prod : null, sepMese: 'mese', onChange: T => { const b = $('el-canc'); if (b) b.style.display = Object.keys(T.filtri).length ? '' : 'none'; }, editable: tipo === 'lavorazioni' ? ['lotto', 'matr', 'mese', 'anno', 'forme', 'fmt', 'polpa', 'linea'] : ['data', 'lotto', 'matr', 'mese', 'anno', 'forme', 'sporco', 'codice'], onEdit: (row, k, raw) => editaElenco(tipo, row, k, raw) });
   aggiornaBarraElenco();
   $('el-canc').onclick = () => { Object.keys(TAB_ELENCO.filtri).forEach(k => delete TAB_ELENCO.filtri[k]); TAB_ELENCO.disegna(); };
   $('el-salva-b').onclick = salvaElenco;
@@ -1907,7 +1914,7 @@ async function pgPeriodo(tipo) {
     ELENCO.tipo = tipo; ELENCO.mod.clear(); ELENCO.mappa = new Map([...mappa].map(([d, g]) => [d, { ...g, dati: g.dati.map(r => ({ ...r })) }]));   // copia di lavoro: le modifiche non toccano la cache finché non si salva
     const cols = tipoColonna(colsElenco(tipo)), rows = righeElenco(tipo, ELENCO.mappa);
     T = TAB_ELENCO = Tabella($('per-corpo'), { cols, rows, colData: tipo === 'lavorazioni' ? S.prod : null, sepMese: 'giorno',
-      editable: tipo === 'lavorazioni' ? ['lotto', 'matr', 'mese', 'anno', 'forme', 'fmt', 'polpa', 'linea'] : ['data', 'lotto', 'matr', 'mese', 'anno', 'forme', 'sporco'], onEdit: (row, k, raw) => editaElenco(tipo, row, k, raw) });
+      editable: tipo === 'lavorazioni' ? ['lotto', 'matr', 'mese', 'anno', 'forme', 'fmt', 'polpa', 'linea'] : ['data', 'lotto', 'matr', 'mese', 'anno', 'forme', 'sporco', 'codice'], onEdit: (row, k, raw) => editaElenco(tipo, row, k, raw) });
     aggiornaBarraElenco();
   };
   const blocca = () => { if (ELENCO.mod.size) { toast('Ci sono modifiche non salvate: salvale o annullale', true); return true; } return false; };
