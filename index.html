@@ -1849,6 +1849,7 @@ async function pgGiorno(tipo) {
         ${tipo === 'lavaggi' ? `<label class="note" style="display:flex;align-items:center;gap:6px;margin-left:10px">Forme lavate per ${S.prod === 'PR' ? 'Carpi' : 'Cerea'}:<input id="g-altre" inputmode="numeric" style="width:70px;font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px" placeholder="0"></label>` : ''}
         <span class="spacer"></span>
         <button class="btn ghost sm" id="g-stampa">Stampa / PDF</button><button class="btn ghost sm" id="g-xlsx">Esporta Excel</button>
+        ${tipo === 'lavorazioni' ? '<button class="btn ghost sm" id="g-cambiadata" title="Sposta tutta la giornata a un\'altra data (se hai sbagliato a scrivere la data)">Modifica data lavorazione</button>' : ''}
         <button class="btn ghost sm" id="g-elimina">Elimina giornata</button>
         <button class="btn ghost" id="g-annulla" style="display:none" title="Scarta le modifiche e torna ai dati dell'ultimo salvataggio">Annulla modifiche</button>
         <button class="btn amber" id="g-salva">Salva giornata</button></div>
@@ -1871,6 +1872,25 @@ async function pgGiorno(tipo) {
     };
     $('g-salva').onclick = () => CUR.data ? salvaGiornata() : toast('Scrivi prima la data', true);
     if ($('g-altre')) { $('g-altre').onchange = e => { const n = parseNum(e.target.value); CUR.altre = n && !isNaN(n) ? Math.round(n) : 0; e.target.value = CUR.altre || ''; segnaModifica(); }; }
+    if ($('g-cambiadata')) $('g-cambiadata').onclick = () => {
+      if (!CUR.data || !CUR.esiste) return toast('Apri una giornata già salvata', true);
+      if (CUR.dirty) return toast('Ci sono modifiche non salvate: salva o annulla, poi cambia la data', true);
+      const vecchia = CUR.data;
+      apriModal(`<h2>Modifica data lavorazione</h2><p>Tutte le righe del <b>${isoToIt(vecchia)}</b> vengono spostate alla data che scrivi (esempio 111226 oppure 11/12/2026). I numeri riga restano uguali.</p><input id="cd-data" style="font:inherit;font-size:1.1rem;padding:8px 10px;width:100%;border:1px solid var(--line);border-radius:6px" inputmode="numeric" placeholder="gg/mm/aaaa" autocomplete="off"><div class="modal-btns"><button class="btn ghost" data-close>Annulla</button><button class="btn" id="cd-ok">Sposta</button></div>`);
+      const ok = async () => {
+        const nuova = parseData($('cd-data').value, +vecchia.slice(0, 4)); if (!nuova) return toast('Data non valida (scrivi per esempio 111226)', true);
+        if (nuova === vecchia) return chiudiModal();
+        try {
+          const m = await DB.mese(TIPI[tipo].tab, S.prod, meseKey(nuova)), g = m.get(nuova);
+          if (g && g.dati.length) return toast(`Il ${isoToIt(nuova)} ha già delle righe: non posso unire due giornate`, true);
+          const righe = JSON.parse(JSON.stringify(CUR.righe.filter(r => !rigaVuota(r))));
+          await DB.salva(TIPI[tipo].tab, S.prod, nuova, righe, 0);
+          await DB.salva(TIPI[tipo].tab, S.prod, vecchia, [], 0);
+          chiudiModal(); await apriGiorno(tipo, nuova); toast(`Giornata spostata dal ${isoToIt(vecchia)} al ${isoToIt(nuova)}`);
+        } catch (e) { toast('Spostamento non riuscito: ' + (e.message || e), true); }
+      };
+      $('cd-ok').onclick = ok; $('cd-data').onkeydown = e => { if (e.key === 'Enter') ok(); }; $('cd-data').focus();
+    };
     $('g-elimina').onclick = async () => {
       if (!CUR.data || (!CUR.esiste && !CUR.righe.some(r => !rigaVuota(r)))) return;
       if (!await chiedi('Elimina giornata', `Eliminare tutte le righe del ${isoToIt(CUR.data)}?`, 'Elimina', 'Annulla', true)) return;
