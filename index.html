@@ -1034,7 +1034,7 @@ function stampaTabella(T, titolo, sub, orient, alto, centra, cls, clsPa) {
 const barraExport = (id) => `<span class="fb" id="${id}"><button class="btn ghost sm" data-x="stampa">Stampa / PDF</button><button class="btn ghost sm" data-x="xlsx">Esporta Excel</button></span>`;
 // ====== Fogli giornalieri modificabili: Lavaggi e Lavorazioni ======
 const CUR = { tipo: null, data: null, righe: [], altre: 0, dirty: false, esiste: false };
-const V = { lavaggi: 'elenco', lavorazioni: 'elenco' };
+const V = { lavaggi: 'mese', lavorazioni: 'mese' };
 const PRIMO = { lavaggi: true, lavorazioni: true };   // alla prima apertura: ultimo mese con dati        // vista: giorno | elenco
 const MESE_SEL = { lavaggi: meseKey(isoOggi()), lavorazioni: meseKey(isoOggi()) };
 const DATA_SEL = { lavaggi: '', lavorazioni: '' };          // all'inizio la data è vuota
@@ -1789,10 +1789,10 @@ async function salvaElenco() {
 
 async function pgElenco(tipo, mantieni) {
   const sc0 = (() => { const w = document.querySelector('#elenco-corpo .sheet-wrap'); return w ? [w.scrollTop, w.scrollLeft] : null; })();
-  const mk = MESE_SEL[tipo].slice(0, 4), tab = TIPI[tipo].tab, oggi = isoOggi(), tok = ++ELENCO.tok; ELENCO.dopo = null;
+  const meseV = V[tipo] === 'mese', mk = meseV ? MESE_SEL[tipo] : MESE_SEL[tipo].slice(0, 4), tab = TIPI[tipo].tab, oggi = isoOggi(), tok = ++ELENCO.tok; ELENCO.dopo = null;
   const tuttoInCache = Array.from({ length: 12 }, (_, i) => tab + '|' + S.prod + '|' + mk + '-' + String(i + 1).padStart(2, '0')).every(c => CACHE[c]);
-  const parziale = mk === oggi.slice(0, 4) && !tuttoInCache;                       // anno in corso: prima si mostrano subito il mese in corso e quello precedente, il resto si carica a pagina aperta
-  const m1 = meseAdd(meseKey(oggi), -1), da = parziale ? (m1 < mk + '-01' ? mk + '-01' : m1 + '-01') : mk + '-01', a = parziale ? fineMese(meseKey(oggi)) : mk + '-12-31';
+  const parziale = !meseV && mk === oggi.slice(0, 4) && !tuttoInCache;                       // anno in corso: prima si mostrano subito il mese in corso e quello precedente, il resto si carica a pagina aperta
+  const m1 = meseAdd(meseKey(oggi), -1), da = meseV ? mk + '-01' : parziale ? (m1 < mk + '-01' ? mk + '-01' : m1 + '-01') : mk + '-01', a = meseV ? fineMese(mk) : parziale ? fineMese(meseKey(oggi)) : mk + '-12-31';
   const [mappa] = await Promise.all([mesiIntervallo(tab, da, a), tipo === 'lavorazioni' ? infoDaCopia(S.prod) : null]);
   const lottiDi = mp => [...new Set([...mp.values()].flatMap(g => g.dati.map(r => r.lotto)).filter(Boolean))];
   if (tipo === 'lavorazioni') await caricaInfo(S.prod, lottiDi(mappa));
@@ -1824,7 +1824,7 @@ async function pgElenco(tipo, mantieni) {
   }
   $('elenco-x').onclick = e => {
     const x = e.target.dataset.x; if (!x) return; const tit = `${TIPI[tipo].nome} ${PRODOTTI[S.prod]} ${mk}`;
-    if (x === 'stampa') stampaTabella(TAB_ELENCO, tit, 'Elenco dell\'anno', 'landscape'); else esportaTabella(TAB_ELENCO, `${TIPI[tipo].nome}_${S.prod}_${mk}`, TIPI[tipo].nome);
+    if (x === 'stampa') stampaTabella(TAB_ELENCO, tit, meseV ? 'Elenco del mese' : 'Elenco dell\'anno', 'landscape'); else esportaTabella(TAB_ELENCO, `${TIPI[tipo].nome}_${S.prod}_${mk}`, TIPI[tipo].nome);
   };
 }
 
@@ -1833,7 +1833,7 @@ async function pgGiorno(tipo) {
   FG = {};
   const main = $('main'), vista = V[tipo];
   main.innerHTML = `<div class="page-title"><h2>${TIPI[tipo].nome} · ${PRODOTTI[S.prod]}</h2></div>
-    <div class="subtabs"><button data-v="giorno" class="${vista === 'giorno' ? 'on' : ''}">Giornata</button><button data-v="elenco" class="${vista === 'elenco' ? 'on' : ''}">Elenco dell'anno</button><button data-v="periodo" class="${vista === 'periodo' ? 'on' : ''}">Ricerca tra date</button></div>
+    <div class="subtabs"><button data-v="giorno" class="${vista === 'giorno' ? 'on' : ''}">Giornata</button><button data-v="mese" class="${vista === 'mese' ? 'on' : ''}">Mese</button><button data-v="elenco" class="${vista === 'elenco' ? 'on' : ''}">Anno</button><button data-v="periodo" class="${vista === 'periodo' ? 'on' : ''}">Ricerca tra date</button></div>
     <div id="corpo"></div>`;
   main.querySelector('.subtabs').onclick = async e => { const v = e.target.dataset.v; if (!v || v === vista) return; if (ELENCO.mod.size && vista !== 'giorno') return toast('Ci sono modifiche non salvate: salvale o annullale', true); if (CUR.dirty && vista === 'giorno') { const r = await chiediSalvataggio(); if (r === 'annulla') return; } V[tipo] = v; pgGiorno(tipo); };
   if (vista === 'giorno') {
@@ -1905,10 +1905,11 @@ async function pgGiorno(tipo) {
     await pgPeriodo(tipo);
   } else {
     $('corpo').innerHTML = `<div class="toolbar"><span class="mesenav"><button id="m-prev">◀</button><b id="m-lab"></b><button id="m-next">▶</button></span><button class="btn amber" id="nuova-g">+ Registra nuova giornata</button>${barraExport('elenco-x')}<button class="btn ghost sm" id="el-canc" style="display:none" title="Togli tutti i filtri dell'elenco">Cancella filtro</button><span id="el-bar" style="display:none"><button class="btn amber sm" id="el-salva-b">Salva modifiche</button> <button class="btn ghost sm" id="el-annulla-b">Annulla</button></span><span class="info" id="elenco-info"></span></div><div id="elenco-corpo"></div>`;
-    const agg = () => { $('m-lab').textContent = MESE_SEL[tipo].slice(0, 4); pgElenco(tipo); };
+    const NM = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'], passo = vista === 'mese' ? 1 : 12;
+    const agg = () => { $('m-lab').textContent = vista === 'mese' ? NM[+MESE_SEL[tipo].slice(5, 7) - 1] + ' ' + MESE_SEL[tipo].slice(0, 4) : MESE_SEL[tipo].slice(0, 4); pgElenco(tipo); };
     const blocca = () => { if (ELENCO.mod.size) { toast('Ci sono modifiche non salvate nell\'elenco: salvale o annullale', true); return true; } return false; };
-    $('m-prev').onclick = () => { if (blocca()) return; MESE_SEL[tipo] = meseAdd(MESE_SEL[tipo], -12); agg(); };
-    $('m-next').onclick = () => { if (blocca()) return; MESE_SEL[tipo] = meseAdd(MESE_SEL[tipo], 12); agg(); };
+    $('m-prev').onclick = () => { if (blocca()) return; MESE_SEL[tipo] = meseAdd(MESE_SEL[tipo], -passo); agg(); };
+    $('m-next').onclick = () => { if (blocca()) return; MESE_SEL[tipo] = meseAdd(MESE_SEL[tipo], passo); agg(); };
     $('nuova-g').onclick = () => {
       apriModal(`<h2>Registra nuova giornata</h2><p>Scrivi la data (per esempio 191126 oppure 19/11/2026).</p><input id="ng-data" style="font:inherit;font-size:1.1rem;padding:8px 10px;width:100%;border:1px solid var(--line);border-radius:6px" inputmode="numeric" placeholder="gg/mm/aaaa" autocomplete="off"><div class="modal-btns"><button class="btn ghost" data-close>Annulla</button><button class="btn ghost" id="ng-oggi">Oggi</button><button class="btn" id="ng-ok">Apri</button></div>`);
       const apri = d => { chiudiModal(); V[tipo] = 'giorno'; DATA_SEL[tipo] = d; pgGiorno(tipo); };
@@ -2587,7 +2588,7 @@ function disegnaMenu() {
 async function vai(id) {
   if (ELENCO.mod.size) return toast('Ci sono modifiche non salvate nell\'elenco: salvale o annullale', true);
   if (CUR.dirty && V[CUR.tipo] === 'giorno' && (S.page === 'lavaggi' || S.page === 'lavorazioni')) { const r = await chiediSalvataggio(); if (r === 'annulla') return; }
-  if ((id === 'lavaggi' || id === 'lavorazioni') && S.page !== id) V[id] = 'elenco';          // arrivando da un'altra pagina si apre l'elenco, già in fondo
+  if ((id === 'lavaggi' || id === 'lavorazioni') && S.page !== id) V[id] = 'mese', MESE_SEL[id] = meseKey(isoOggi());          // arrivando da un'altra pagina si apre l'elenco del mese in corso, già in fondo
   const m = MENU().find(x => x.id === id) || MENU().find(x => x.id); S.page = m.id; try { sessionStorage.setItem('dp_page', S.page); } catch (e) { }
   CUR.tipo = null; CUR.dirty = false; nascondiSomma(); nascondiTip(); disegnaMenu(); window.scrollTo(0, 0);
   $('main').innerHTML = '<div class="empty">Carico…</div>';
