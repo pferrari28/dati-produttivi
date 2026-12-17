@@ -566,6 +566,22 @@ const DB = {
     if (CACHE[ck]) { if (vuotoGiorno) CACHE[ck].delete(data); else CACHE[ck].set(data, { dati, altre: altre || 0 }); }
     const l = lsGet(ck); if (l) lsSet(ck, [...l.filter(x => x.data !== data), ...(vuotoGiorno ? [] : [{ data, dati, altre: altre || 0, t: stampo }])].sort((a, b) => a.data < b.data ? -1 : 1));      // copia locale aggiornata sul posto
   },
+  async bozza(tipo, prod, data) {                   // bozza della giornata (salvata senza controlli, non entra in elenchi e totali) → {dati, altre} oppure null
+    if (DEMO) return (demoGet('dp_bozze') || {})[tipo + '|' + prod + '|' + data] || null;
+    const r = ok(await sb.from('dp_bozze').select('dati,altre').eq('tipo', tipo).eq('prodotto', prod).eq('data', data).maybeSingle()); return r.data ? { dati: r.data.dati || [], altre: r.data.altre || 0 } : null;
+  },
+  async salvaBozza(tipo, prod, data, dati, altre) {
+    if (DEMO) { const o = demoGet('dp_bozze') || {}; o[tipo + '|' + prod + '|' + data] = { dati, altre: altre || 0 }; demoSet('dp_bozze', o); return; }
+    ok(await sb.from('dp_bozze').upsert({ tipo, prodotto: prod, data, dati, altre: altre || 0, aggiornato_il: new Date().toISOString() }));
+  },
+  async eliminaBozza(tipo, prod, data) {
+    if (DEMO) { const o = demoGet('dp_bozze') || {}; delete o[tipo + '|' + prod + '|' + data]; demoSet('dp_bozze', o); return; }
+    ok(await sb.from('dp_bozze').delete().eq('tipo', tipo).eq('prodotto', prod).eq('data', data));
+  },
+  async elencoBozze(tipo, prod) {                   // date con una bozza in sospeso
+    if (DEMO) return Object.keys(demoGet('dp_bozze') || {}).filter(k => k.startsWith(tipo + '|' + prod + '|')).map(k => k.split('|')[2]).sort();
+    return ok(await sb.from('dp_bozze').select('data').eq('tipo', tipo).eq('prodotto', prod).order('data')).data.map(x => x.data);
+  },
   async tutteImp() {
     if (DEMO) return demoGet('imp') || {};
     const r = ok(await sb.from('dp_impostazioni').select('chiave,valore')); const o = {}; r.data.forEach(x => o[x.chiave] = x.valore); return o;
@@ -1323,7 +1339,9 @@ function aggiornaStato() {
   setTimeout(tintaCodici, 0);
   const s = $('g-stato'); if (!s) return;
   const an = $('g-annulla'); if (an) an.style.display = CUR.dirty ? '' : 'none';
+  const sb2 = $('g-scarta'); if (sb2) sb2.style.display = CUR.bozza && !CUR.dirty ? '' : 'none';
   if (CUR.dirty) { s.className = 'stato mod'; s.textContent = 'Modifiche non salvate'; }
+  else if (CUR.bozza) { s.className = 'stato mod'; s.textContent = 'Bozza (non ancora salvata)'; }
   else if (CUR.esiste) { s.className = 'stato ok'; s.textContent = 'Salvata'; }
   else { s.className = 'stato new'; s.textContent = 'Nuova'; }
 }
@@ -1549,7 +1567,9 @@ async function apriGiorno(tipo, data) {
   CUR.tipo = tipo; CUR.data = data; DATA_SEL[tipo] = data; MESE_SEL[tipo] = meseKey(data); ALTRI.key = '';
   const mese = await DB.mese(TIPI[tipo].tab, S.prod, meseKey(data));
   const g = mese.get(data);
-  CUR.righe = g ? JSON.parse(JSON.stringify(g.dati)) : []; CUR.altre = g ? g.altre : 0; CUR.esiste = !!g; CUR.dirty = false;
+  CUR.righe = g ? JSON.parse(JSON.stringify(g.dati)) : []; CUR.altre = g ? g.altre : 0; CUR.esiste = !!g; CUR.dirty = false; CUR.bozza = false;
+  const bz = await DB.bozza(tipo, S.prod, data).catch(() => null);                 // se c'è una bozza della giornata si riparte da quella
+  if (bz && (bz.dati.length || bz.altre)) { CUR.righe = JSON.parse(JSON.stringify(bz.dati)); CUR.altre = bz.altre; CUR.bozza = true; }
   const lotti = [...new Set(CUR.righe.map(r => r.lotto).filter(Boolean))];
   await Promise.all([caricaRegistro(lotti), tipo === 'lavorazioni' ? caricaInfo(S.prod, lotti) : null, caricaAltri(lotti)]);
   if (CUR.tipo !== tipo || CUR.data !== data) return;
@@ -1698,6 +1718,7 @@ async function salvaGiornata() {
     }
     const pulite = righe.map(r => { const o = { ...r }; Object.keys(o).forEach(k => { if (o[k] === '' || o[k] == null) delete o[k]; }); return o; });
     await DB.salva(TIPI[tipo].tab, S.prod, data, pulite, tipo === 'lavaggi' ? num(CUR.altre) : 0);
+    if (CUR.bozza) { await DB.eliminaBozza(tipo, S.prod, data); CUR.bozza = false; aggiornaListaBozze(tipo); }
     CUR.righe = righe; CUR.dirty = false; CUR.esiste = pulite.length > 0 || num(CUR.altre) > 0;
     let e = 0, w = 0; CUR.righe.forEach((_, i) => Object.values(controlli(tipo, i)).forEach(m => m.lv === 'e' ? e++ : m.lv === 'w' ? w++ : 0));
     toast(`Giornata del ${isoToIt(data)} salvata${msgUnite}${e || w ? ` · ${e} errori, ${w} avvisi` : ''}`);
@@ -1836,6 +1857,15 @@ async function pgElenco(tipo, mantieni) {
   };
 }
 
+// ---- bozze in sospeso ----
+async function aggiornaListaBozze(tipo) {
+  const el = $('g-bozze'), t = tipo || CUR.tipo; if (!el || !t || !TIPI[t]) return;
+  let ds = []; try { ds = await DB.elencoBozze(t, S.prod); } catch (e) { return; }
+  if (!$('g-bozze')) return;
+  el.innerHTML = ds.length ? `Bozze in sospeso: ${ds.map(d => `<button class="btn ghost sm" data-bz="${d}">${isoToIt(d)}</button>`).join(' ')}` : '';
+  el.onclick = async e => { const d = e.target.dataset.bz; if (!d) return; if (CUR.dirty) { const r = await chiediSalvataggio(); if (r === 'annulla') return; } vaiGiorno(t, d); };
+}
+
 // ---- pagina ----
 async function pgGiorno(tipo) {
   FG = {}; ELENCO_Q = ''; ELENCO_PIN.clear();
@@ -1860,7 +1890,10 @@ async function pgGiorno(tipo) {
         ${tipo === 'lavorazioni' ? '<button class="btn ghost sm" id="g-cambiadata" title="Sposta tutta la giornata a un\'altra data (se hai sbagliato a scrivere la data)">Modifica data lavorazione</button>' : ''}
         <button class="btn ghost sm" id="g-elimina">Elimina giornata</button>
         <button class="btn ghost" id="g-annulla" style="display:none" title="Scarta le modifiche e torna ai dati dell'ultimo salvataggio">Annulla modifiche</button>
+        <button class="btn ghost" id="g-scarta" style="display:none" title="Elimina la bozza e torna all'ultima giornata salvata">Scarta bozza</button>
+        <button class="btn ghost" id="g-bozza" title="Salva quello che hai scritto senza controlli né raggruppamenti: la giornata non entra in elenchi, totali e stampe finché non fai Salva giornata">Salva bozza</button>
         <button class="btn amber" id="g-salva">Salva giornata</button></div>
+      <div id="g-bozze" class="note" style="margin:4px 2px"></div>
       <div id="foglio"></div>`;
     eventiFoglio($('foglio'));
     const vai = async s => { if (!String(s).trim()) return; const d = parseData(s, +(DATA_SEL[tipo] || isoOggi()).slice(0, 4)); if (!d) { toast('Data non valida', true); $('g-data-txt').value = isoToIt(CUR.data || DATA_SEL[tipo]); return; } await vaiGiorno(tipo, d); };
@@ -1879,6 +1912,19 @@ async function pgGiorno(tipo) {
       $('an-si').onclick = async () => { chiudiModal(); CUR.dirty = false; const d = CUR.data, t = CUR.tipo; await apriGiorno(t, d); toast('Modifiche annullate'); };
     };
     $('g-salva').onclick = () => CUR.data ? salvaGiornata() : toast('Scrivi prima la data', true);
+    $('g-bozza').onclick = async () => {
+      if (!CUR.data) return toast('Scrivi prima la data', true);
+      const pulite = CUR.righe.filter(r => !rigaVuota(r)).map(r => { const o = { ...r }; Object.keys(o).forEach(k => { if (o[k] === '' || o[k] == null) delete o[k]; }); return o; });
+      if (!pulite.length && !(tipo === 'lavaggi' && num(CUR.altre) > 0)) return toast('Non c\'è ancora niente da salvare come bozza', true);
+      try { await DB.salvaBozza(tipo, S.prod, CUR.data, pulite, tipo === 'lavaggi' ? num(CUR.altre) : 0); CUR.bozza = true; CUR.dirty = false; aggiornaStato(); aggiornaListaBozze(tipo); toast(`Bozza del ${isoToIt(CUR.data)} salvata (non entra nei totali finché non fai Salva giornata)`); }
+      catch (e) { toast('Bozza non salvata: ' + (e.message || e), true); }
+    };
+    $('g-scarta').onclick = async () => {
+      if (!CUR.data || !CUR.bozza) return;
+      if (!await chiedi('Scarta bozza', `Eliminare la bozza del ${isoToIt(CUR.data)}? ${CUR.esiste ? 'Resta la giornata salvata.' : 'La giornata resta vuota.'}`, 'Scarta', 'Annulla', true)) return;
+      await DB.eliminaBozza(tipo, S.prod, CUR.data); CUR.bozza = false; CUR.dirty = false; await apriGiorno(tipo, CUR.data); aggiornaListaBozze(tipo); toast('Bozza scartata');
+    };
+    aggiornaListaBozze(tipo);
     if ($('g-altre')) { $('g-altre').onchange = e => { const n = parseNum(e.target.value); CUR.altre = n && !isNaN(n) ? Math.round(n) : 0; e.target.value = CUR.altre || ''; segnaModifica(); }; }
     if ($('g-cambiadata')) $('g-cambiadata').onclick = () => {
       if (!CUR.data || !CUR.esiste) return toast('Apri una giornata già salvata', true);
