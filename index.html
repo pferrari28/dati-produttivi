@@ -378,6 +378,17 @@ body.menu-alto .side-toggle, body.menu-basso .side-toggle{display:none;}
 .sheet tfoot tr.gen td.lbl{color:var(--ink);}
 #print-area tfoot tr.gen td{background:#eee !important;border-top:2px solid #000;font-weight:900;}
 .cerca-el{font:inherit;padding:5px 10px;border:1px solid var(--line);border-radius:6px;width:210px;margin:0 8px}
+
+.mesenav .m-lab{min-width:150px;font-size:1.05rem;border-style:dashed;}
+.mesenav .m-lab:hover{background:#eef2f7;}
+.pop-menu{position:fixed;z-index:9999;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:8px;width:250px;}
+.pop-menu button{border:1px solid var(--line);background:var(--panel);border-radius:6px;font:inherit;padding:7px 4px;cursor:pointer;}
+.pop-menu button:hover{background:#eef2f7;}
+.pop-menu button.on{background:#1F2A37;color:#fff;border-color:#1F2A37;}
+.pm-testa{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;}
+.pm-testa b{font-size:1.05rem;}
+.pm-griglia{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;}
+.pm-lista{display:flex;flex-direction:column;gap:5px;max-height:260px;overflow:auto;}
 </style></head>
 <body>
 <script src="vendor/supabase.js"></script>
@@ -566,6 +577,13 @@ const DB = {
     }
     if (CACHE[ck]) { if (vuotoGiorno) CACHE[ck].delete(data); else CACHE[ck].set(data, { dati, altre: altre || 0 }); }
     const l = lsGet(ck); if (l) lsSet(ck, [...l.filter(x => x.data !== data), ...(vuotoGiorno ? [] : [{ data, dati, altre: altre || 0, t: stampo }])].sort((a, b) => a.data < b.data ? -1 : 1));      // copia locale aggiornata sul posto
+  },
+  async annoMin(prod) {                            // primo anno con dati (per il menu degli anni)
+    const cur = +isoOggi().slice(0, 4); if (DEMO) return cur;
+    try {
+      const q = async t => { const r = await sb.from(t).select('data').eq('prodotto', prod).order('data', { ascending: true }).limit(1); return r.data && r.data[0] ? +String(r.data[0].data).slice(0, 4) : cur; };
+      return Math.min(cur, await q('dp_giornate'), await q('dp_lavaggi'));
+    } catch (e) { return cur; }
   },
   async bozza(tipo, prod, data) {                   // bozza della giornata (salvata senza controlli, non entra in elenchi e totali) → {dati, altre} oppure null
     if (DEMO) return (demoGet('dp_bozze') || {})[tipo + '|' + prod + '|' + data] || null;
@@ -1865,6 +1883,17 @@ async function pgElenco(tipo, mantieni) {
   };
 }
 
+// ---- piccolo menu a tendina agganciato a un pulsante ----
+function menuPop(btn, disegna, onClick) {
+  document.querySelectorAll('.pop-menu').forEach(x => x.remove());
+  const pop = document.createElement('div'); pop.className = 'pop-menu'; document.body.appendChild(pop); disegna(pop);
+  const r = btn.getBoundingClientRect(); pop.style.left = Math.min(r.left, window.innerWidth - 260) + 'px'; pop.style.top = (r.bottom + 4) + 'px';
+  const chiudi = () => { pop.remove(); document.removeEventListener('mousedown', fuori, true); document.removeEventListener('keydown', tasto, true); };
+  const fuori = e => { if (!pop.contains(e.target) && e.target !== btn) chiudi(); }, tasto = e => { if (e.key === 'Escape') chiudi(); };
+  pop.onclick = e => { if (e.target.tagName === 'BUTTON' && onClick(pop, e)) chiudi(); };
+  document.addEventListener('mousedown', fuori, true); document.addEventListener('keydown', tasto, true);
+}
+
 // ---- bozze in sospeso ----
 async function aggiornaListaBozze(tipo) {
   const el = $('g-bozze'), t = tipo || CUR.tipo; if (!el || !t || !TIPI[t]) return;
@@ -1966,10 +1995,30 @@ async function pgGiorno(tipo) {
   } else if (vista === 'periodo') {
     await pgPeriodo(tipo);
   } else {
-    $('corpo').innerHTML = `<div class="toolbar"><span class="mesenav"><button id="m-prev">◀</button><b id="m-lab"></b><button id="m-next">▶</button></span>${cercaHtml()}<button class="btn amber" id="nuova-g">+ Registra nuova giornata</button>${barraExport('elenco-x')}<button class="btn ghost sm" id="el-canc" style="display:none" title="Togli tutti i filtri dell'elenco">Cancella filtro</button><span id="el-bar" style="display:none"><button class="btn amber sm" id="el-salva-b">Salva modifiche</button> <button class="btn ghost sm" id="el-annulla-b">Annulla</button></span><span class="info" id="elenco-info"></span></div><div id="elenco-corpo"></div>`;
+    $('corpo').innerHTML = `<div class="toolbar"><span class="mesenav"><button id="m-prev">◀</button><button id="m-lab" class="m-lab" title="Clicca per scegliere direttamente">…</button><button id="m-next">▶</button></span>${cercaHtml()}<button class="btn amber" id="nuova-g">+ Registra nuova giornata</button>${barraExport('elenco-x')}<button class="btn ghost sm" id="el-canc" style="display:none" title="Togli tutti i filtri dell'elenco">Cancella filtro</button><span id="el-bar" style="display:none"><button class="btn amber sm" id="el-salva-b">Salva modifiche</button> <button class="btn ghost sm" id="el-annulla-b">Annulla</button></span><span class="info" id="elenco-info"></span></div><div id="elenco-corpo"></div>`;
     const NM = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'], passo = vista === 'mese' ? 1 : 12;
     const agg = () => { $('m-lab').textContent = vista === 'mese' ? NM[+MESE_SEL[tipo].slice(5, 7) - 1] + ' ' + MESE_SEL[tipo].slice(0, 4) : MESE_SEL[tipo].slice(0, 4); pgElenco(tipo); };
     const blocca = () => { if (ELENCO.mod.size) { toast('Ci sono modifiche non salvate nell\'elenco: salvale o annullale', true); return true; } return false; };
+    $('m-lab').onclick = async () => {                                              // menu a tendina: salto diretto al mese (o all'anno) senza usare le frecce
+      if (blocca()) return; const cur = MESE_SEL[tipo], annoOggi = +isoOggi().slice(0, 4);
+      if (vista === 'mese') {
+        let anno = +cur.slice(0, 4);
+        const disegna = pop => {
+          pop.innerHTML = `<div class="pm-testa"><button data-a="-1">◀</button><b>${anno}</b><button data-a="1">▶</button></div><div class="pm-griglia">${NM.map((n, k) => { const mk = anno + '-' + String(k + 1).padStart(2, '0'); return `<button data-m="${mk}" class="${mk === cur ? 'on' : ''}">${n}</button>`; }).join('')}</div>`;
+        };
+        menuPop($('m-lab'), disegna, (pop, e) => {
+          const a = e.target.dataset.a, m = e.target.dataset.m;
+          if (a) { anno += +a; disegna(pop); return false; }
+          if (m) { MESE_SEL[tipo] = m; agg(); return true; }
+          return false;
+        });
+      } else {
+        const da = await DB.annoMin(S.prod), anni = []; for (let y = Math.max(da, 2000); y <= annoOggi; y++) anni.push(y);
+        menuPop($('m-lab'), pop => { pop.innerHTML = `<div class="pm-lista">${anni.reverse().map(y => `<button data-y="${y}" class="${String(y) === cur.slice(0, 4) ? 'on' : ''}">${y}</button>`).join('')}</div>`; }, (pop, e) => {
+          const y = e.target.dataset.y; if (!y) return false; MESE_SEL[tipo] = y + '-' + cur.slice(5, 7); agg(); return true;
+        });
+      }
+    };
     $('m-prev').onclick = () => { if (blocca()) return; MESE_SEL[tipo] = meseAdd(MESE_SEL[tipo], -passo); agg(); };
     $('m-next').onclick = () => { if (blocca()) return; MESE_SEL[tipo] = meseAdd(MESE_SEL[tipo], passo); agg(); };
     $('nuova-g').onclick = () => {
