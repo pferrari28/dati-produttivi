@@ -1473,6 +1473,7 @@ function eventiFoglio(box) {
     if (c.t === 'matr' && CUR.tipo === 'lavaggi' && S.prod === 'PR') return;           // Reggiano, lavaggi: niente completamento sulle matricole (257 e 2577 esistono entrambe)
     const v = inp.value; if (!v || inp.selectionStart !== v.length) return;
     if (CUR.tipo === 'lavaggi' && c.t === 'cod') { const tp = TIPOLOGIE()[v.trim().toUpperCase()]; if (tp) { inp.value = tp; inp.setSelectionRange(1, tp.length); return; } }
+    if (c.t === 'fmt' && ['1', '2', 'O', 'Q'].includes(v.trim().toUpperCase())) return;     // scorciatoie del formato (1 → 1KG, 2 → 2KG, o, q): niente completamento con i valori già scritti
     const cand = new Set(); CUR.righe.forEach(r => { const x = c.t === 'cod' ? calcRiga(CUR.tipo, r, CUR.data).codice : r[k]; if (x) cand.add(String(x)); });
     if (c.t === 'cod') Object.values(CODICI[S.prod]).forEach(x => x && cand.add(String(x)));
     if (c.t === 'matr') Object.keys(CODICI[S.prod]).forEach(x => cand.add(normMatr(x)));
