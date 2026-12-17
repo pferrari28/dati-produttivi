@@ -1472,6 +1472,10 @@ function eventiFoglio(box) {
     if (c.t === 'matr' && CUR.tipo === 'lavaggi' && S.prod === 'PR') return;           // Reggiano, lavaggi: niente completamento sulle matricole (257 e 2577 esistono entrambe)
     const v = inp.value; if (!v || inp.selectionStart !== v.length) return;
     if (CUR.tipo === 'lavaggi' && c.t === 'cod') { const tp = TIPOLOGIE()[v.trim().toUpperCase()]; if (tp) { inp.value = tp; inp.setSelectionRange(1, tp.length); return; } }
+    if (CUR.tipo === 'lavorazioni' && c.t === 'fmt') {                                  // formati più usati: compaiono mentre scrivi (1 → 1KG, 10 → 100G, o → OTTAVI…)
+      const q0 = v.toUpperCase().replace(/\s+/g, ''), f = FORMATI_AUTO.find(x => x.startsWith(q0) && x.length > q0.length);
+      if (f) { inp.value = f; inp.setSelectionRange(v.length, f.length); return; }
+    }
     const cand = new Set(); CUR.righe.forEach(r => { const x = c.t === 'cod' ? calcRiga(CUR.tipo, r, CUR.data).codice : r[k]; if (x) cand.add(String(x)); });
     if (c.t === 'cod') Object.values(CODICI[S.prod]).forEach(x => x && cand.add(String(x)));
     if (c.t === 'matr') Object.keys(CODICI[S.prod]).forEach(x => cand.add(normMatr(x)));
@@ -1759,6 +1763,7 @@ function righeElenco(tipo, mappa) {
   return out;
 }
 const tipoColonna = cols => cols.map(c => c.t === 'i0' ? { ...c, t: 't' } : c);
+const FORMATI_AUTO = ['1KG', '2KG', 'OTTAVI', 'QUARTI', '100G', '125G', '150G', '175G', '200G', '250G', '300G', '450G', '500G', '700G', '800G'];       // ordine = priorità del suggerimento
 let TAB_ELENCO = null, ELENCO_Q = '', ELENCO_PIN = new Set();
 const cercaHtml = () => `<input type="search" id="el-cerca" class="cerca-el" placeholder="Cerca lotto, matricola, linea…" autocomplete="off" value="${esc(ELENCO_Q)}" title="Scrivi un valore qualsiasi: «PC 537» e «PC537» danno lo stesso risultato">`;
 const collegaCerca = () => { const i = $('el-cerca'); if (i) i.oninput = () => { ELENCO_Q = i.value; ELENCO_PIN.clear(); if (TAB_ELENCO) { TAB_ELENCO.q = ELENCO_Q; TAB_ELENCO.disegna(); const b = $('el-canc'); if (b) b.style.display = Object.keys(TAB_ELENCO.filtri).length || ELENCO_Q ? '' : 'none'; } }; };
