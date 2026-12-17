@@ -1573,8 +1573,14 @@ async function apriGiorno(tipo, data) {
   const bz = await DB.bozza(tipo, S.prod, data).catch(() => null);                 // se c'è una bozza della giornata si riparte da quella
   if (bz && (bz.dati.length || bz.altre)) { CUR.righe = JSON.parse(JSON.stringify(bz.dati)); CUR.altre = bz.altre; CUR.bozza = true; }
   const lotti = [...new Set(CUR.righe.map(r => r.lotto).filter(Boolean))];
+  const senzaDati = r => r.lotto && (vuoto(r.matr) || vuoto(r.mese) || vuoto(r.anno));
+  if (tipo === 'lavorazioni') CUR.righe.filter(senzaDati).forEach(r => INFO[S.prod].delete(r.lotto));    // righe senza matricola/produzione: si rilegge dai lavaggi (potrebbero essere stati inseriti dopo)
   await Promise.all([caricaRegistro(lotti), tipo === 'lavorazioni' ? caricaInfo(S.prod, lotti) : null, caricaAltri(lotti)]);
   if (CUR.tipo !== tipo || CUR.data !== data) return;
+  if (tipo === 'lavorazioni') {                                                      // lavaggi inseriti dopo le lavorazioni: matricola, mese e anno mancanti si compilano ora
+    let n = 0; CUR.righe.filter(senzaDati).forEach(r => { const inf = infoLotto(S.prod, r.lotto); if (inf && inf.matr) { let c = 0; ['matr', 'mese', 'anno'].forEach(f => { if (vuoto(r[f]) && !vuoto(inf[f])) { r[f] = inf[f]; c++; } }); if (c) n++; } });
+    if (n) { CUR.dirty = true; toast(`${n} ${n === 1 ? 'riga compilata' : 'righe compilate'} con matricola e produzione dai lavaggi: premi Salva giornata per confermare`); }
+  }
   $('g-data-txt').value = isoToIt(data); $('g-dow').textContent = giornoSett(data);
   const at = $('g-altre'); if (at) at.value = CUR.altre || '';
   disegnaFoglio(); aggiornaStato();
