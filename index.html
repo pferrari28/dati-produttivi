@@ -389,6 +389,7 @@ body.menu-alto .side-toggle, body.menu-basso .side-toggle{display:none;}
 .pm-testa b{font-size:1.05rem;}
 .pm-griglia{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;}
 .pm-lista{display:flex;flex-direction:column;gap:5px;max-height:260px;overflow:auto;}
+.portale-link{color:#DCE3EA;font-size:.85rem;text-decoration:none;border:1px solid #4A5A69;border-radius:6px;padding:7px 12px;text-align:center}.portale-link:hover{border-color:var(--amber);color:var(--amber)}
 </style></head>
 <body>
 <script src="vendor/supabase.js"></script>
@@ -411,6 +412,7 @@ body.menu-alto .side-toggle, body.menu-basso .side-toggle{display:none;}
     <div class="side-foot">
       <div id="demo-badge" class="demo-badge" hidden>Modalità prova: i dati restano solo in questo browser.</div>
       <button id="btn-azzera" type="button" title="Toglie la selezione e la somma (anche con Esc)">Azzera selezione</button>
+      <a class="portale-link" href="../portale/">← Portale</a>
       <button id="btn-aggiorna" type="button">Aggiorna dati</button>
       <button id="btn-esci" type="button" hidden>Esci</button>
     </div>
