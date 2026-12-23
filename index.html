@@ -1008,17 +1008,17 @@ function Tabella(cont, opt) {
     const rc = th.getBoundingClientRect(); pop.style.left = Math.min(rc.left + scrollX, innerWidth - 290 + scrollX) + 'px'; pop.style.top = (rc.bottom + scrollY + 2) + 'px';
     const lista = pop.querySelector('.fp-lista'), cerca = pop.querySelector('.fp-cerca');
     const disegnaLista = () => {
-      const q = cerca.value.trim().toLowerCase(), vv = valori.filter(v => !q || v.toLowerCase().includes(q));
+      const q = cerca.value.trim().toLowerCase(), vv = valori.filter(v => trovaValore(v, q));
       lista.innerHTML = `<label class="fp-v fp-tutti"><input type="checkbox" data-t="1" ${vv.every(v => scelti.has(v)) ? 'checked' : ''}> (Seleziona tutto)</label>` +
         vv.map(v => `<label class="fp-v"><input type="checkbox" data-v="${esc(v)}" ${scelti.has(v) ? 'checked' : ''}> ${esc(v)}<i>${conta.get(v)}</i></label>`).join('');
     };
     disegnaLista(); cerca.focus();
     cerca.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pop.querySelector('[data-o="ok"]').click(); } });   // Invio conferma la ricerca e applica il filtro
     cerca.addEventListener('input', () => {                           // come Excel: la ricerca seleziona solo i valori trovati
-      const q = cerca.value.trim().toLowerCase(); scelti.clear(); valori.filter(v => !q || v.toLowerCase().includes(q)).forEach(v => scelti.add(v)); disegnaLista();
+      const q = cerca.value.trim().toLowerCase(); scelti.clear(); valori.filter(v => trovaValore(v, q)).forEach(v => scelti.add(v)); disegnaLista();
     });
     lista.addEventListener('change', e => {
-      const i = e.target; if (i.dataset.t) { const q = cerca.value.trim().toLowerCase(); valori.filter(v => !q || v.toLowerCase().includes(q)).forEach(v => i.checked ? scelti.add(v) : scelti.delete(v)); }
+      const i = e.target; if (i.dataset.t) { const q = cerca.value.trim().toLowerCase(); valori.filter(v => trovaValore(v, q)).forEach(v => i.checked ? scelti.add(v) : scelti.delete(v)); }
       else i.checked ? scelti.add(i.dataset.v) : scelti.delete(i.dataset.v);
       disegnaLista();
     });
@@ -1035,6 +1035,8 @@ function Tabella(cont, opt) {
   T.disegna();
   return T;
 }
+// ricerca nei filtri: il punto vale come la virgola (49.50 trova 49,50), anche con il separatore delle migliaia (1049.5 trova 1.049,50)
+function trovaValore(v, q) { if (!q) return true; v = v.toLowerCase(); if (v.includes(q)) return true; const q2 = q.replace(/\./g, ','); return v.includes(q2) || v.replace(/\./g, '').includes(q2); }
 function chiudiFiltroPop() { const p = $('filtro-pop'); if (p) p.remove(); }
 document.addEventListener('mousedown', e => { if (!e.target.closest('#filtro-pop')) chiudiFiltroPop(); });
 
@@ -1232,7 +1234,7 @@ function celleRiga(tipo, i, cols) {
     const cls = (m ? (m.lv === 'e' ? 'err' : m.lv === 'w' ? 'warn' : 'rosso') : '') + (c.pf ? ' pf' : c.g === 'mp' ? ' mp' : '');
     const tip = m ? ` data-msg="${esc(m.m)}" data-lv="${m.lv}"` : '';
     const editabile = !c.c || c.t === 'kgf' || c.t === 'ov';
-    if (c.t === 'riga') { h += `<td class="ro c" data-i="${i}" data-c="${ci}" data-v="">${r.n || ''}</td>`; return; }
+    if (c.t === 'riga') { h += `<td class="ro c b" data-i="${i}" data-c="${ci}" data-v="">${r.n || ''}</td>`; return; }
     if (editabile && c.t !== 'cod') {
       let v = r[k];
       if (c.t === 'kgf') v = !vuoto(r.kgf) ? r.kgf : cc.kgf; else if (c.t === 'ov') v = cc[k];
@@ -1302,15 +1304,15 @@ function apriFiltroGiorno(th) {
   const rc = th.getBoundingClientRect(); pop.style.left = Math.max(4, Math.min(rc.left + scrollX, innerWidth - 290 + scrollX)) + 'px'; pop.style.top = (rc.bottom + scrollY + 2) + 'px';
   const lista = pop.querySelector('.fp-lista'), cerca = pop.querySelector('.fp-cerca');
   const disegnaLista = () => {
-    const q = cerca.value.trim().toLowerCase(), vv = valori.filter(v => !q || v.toLowerCase().includes(q));
+    const q = cerca.value.trim().toLowerCase(), vv = valori.filter(v => trovaValore(v, q));
     lista.innerHTML = `<label class="fp-v fp-tutti"><input type="checkbox" data-t="1" ${vv.every(v => scelti.has(v)) ? 'checked' : ''}> (Seleziona tutto)</label>` +
       vv.map(v => `<label class="fp-v"><input type="checkbox" data-v="${esc(v)}" ${scelti.has(v) ? 'checked' : ''}> ${esc(v)}<i>${conta.get(v)}</i></label>`).join('');
   };
   disegnaLista(); cerca.focus();
     cerca.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pop.querySelector('[data-o="ok"]').click(); } });   // Invio conferma la ricerca e applica il filtro
-  cerca.addEventListener('input', () => { const q = cerca.value.trim().toLowerCase(); scelti.clear(); valori.filter(v => !q || v.toLowerCase().includes(q)).forEach(v => scelti.add(v)); disegnaLista(); });
+  cerca.addEventListener('input', () => { const q = cerca.value.trim().toLowerCase(); scelti.clear(); valori.filter(v => trovaValore(v, q)).forEach(v => scelti.add(v)); disegnaLista(); });
   lista.addEventListener('change', e => {
-    const i = e.target; if (i.dataset.t) { const q = cerca.value.trim().toLowerCase(); valori.filter(v => !q || v.toLowerCase().includes(q)).forEach(v => i.checked ? scelti.add(v) : scelti.delete(v)); }
+    const i = e.target; if (i.dataset.t) { const q = cerca.value.trim().toLowerCase(); valori.filter(v => trovaValore(v, q)).forEach(v => i.checked ? scelti.add(v) : scelti.delete(v)); }
     else i.checked ? scelti.add(i.dataset.v) : scelti.delete(i.dataset.v);
     disegnaLista();
   });
@@ -1763,7 +1765,7 @@ function colsElenco(tipo) {
     { k: 'data', l: 'Data', t: 'd', w: 90 }, { k: 'lotto', l: 'Lotto', w: 80 }, { k: 'matr', l: 'Matricola', w: 78 }, { k: 'mese', l: 'Mese', t: 'i0', w: 46, al: 'c' }, { k: 'anno', l: 'Anno', w: 52 },
     { k: 'forme', l: 'Forme', t: 'i', w: 58, tot: 1, b: 1 }, { k: 'sporco', l: 'Pallet sporco', t: 'kg', w: 100, tot: 1 }, { k: 'medio', l: 'Peso medio', t: 'kg', w: 80 }, { k: 'pulito', l: 'Pallet pulito', t: 'kg', w: 100, tot: 1, b: 1 }, { k: 'codice', l: 'Codice articolo', w: 130 },
   ];
-  const c = [{ k: 'data', l: 'Data', t: 'd', w: 90 }, { k: 'n', l: 'Riga', t: 'i0', w: 52, al: 'c', fc: '#FF0000' }, { k: 'lotto', l: 'Lotto', w: 80 }, { k: 'matr', l: 'Matricola', w: 78 }, { k: 'mese', l: 'Mese', t: 'i0', w: 46, al: 'c' }, { k: 'anno', l: 'Anno', w: 52 },
+  const c = [{ k: 'data', l: 'Data', t: 'd', w: 90 }, { k: 'n', l: 'Riga', t: 'i0', w: 52, al: 'c', fc: '#FF0000', b: 1 }, { k: 'lotto', l: 'Lotto', w: 80 }, { k: 'matr', l: 'Matricola', w: 78 }, { k: 'mese', l: 'Mese', t: 'i0', w: 46, al: 'c' }, { k: 'anno', l: 'Anno', w: 52 },
     { k: 'forme', l: 'Forme', t: 'i', w: 58, tot: 1, b: 1 }, { k: 'kgf', l: 'Kg forma', t: 'kg', w: 76 }, { k: 'stag', l: 'Stag.', t: 'i0', w: 52, al: 'c' }, { k: 'lavorati', l: 'Kg lavorati', t: 'kg', w: 92, tot: 1 },
     { k: 'fmt', l: 'Formato', w: 70 }, { k: 'polpa', l: 'Kg polpa', t: 'kg', w: 88, tot: 1 }, { k: 'segatura', l: 'Segatura', t: 'kg', w: 80, tot: 1 }, { k: 'croste', l: 'Croste', t: 'kg', w: 76, tot: 1 }, { k: 'pulitura', l: 'Puliture', t: 'kg', w: 80, tot: 1 }, { k: 'piall', l: 'Piallatura', t: 'kg', w: 84, tot: 1 }];
   if (gp) c.push({ k: 'q', l: '18% piatti', t: 'kg', w: 84, tot: 1 });
